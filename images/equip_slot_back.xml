@@ -1,0 +1,6 @@
+<Atlas>
+    <Texture filename="equip_slot_back.tex" />
+    <Elements>
+        <Element name="equip_slot_back.tex" u1="0.0078125" u2="0.53125" v1="0.0078125" v2="0.53125" />
+    </Elements>
+</Atlas>
