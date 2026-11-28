@@ -39,6 +39,33 @@ end
 
 local MAP_PIN_LABELS = GetModConfigData("map_pin_labels") or "always"
 
+local CHESTER_OPEN_RANGE_CFG = GetModConfigData("chester_open_range")
+if CHESTER_OPEN_RANGE_CFG == nil then
+    CHESTER_OPEN_RANGE_CFG = "sync_nearby"
+end
+
+-- 解析远程打开切斯特的距离：默认自动与「附近取材制作 (nearby_crafting)」的 search_radius 保持一致
+local function ResolveChesterOpenRange(cfg)
+    if type(cfg) == "number" then
+        return cfg
+    end
+    if cfg == "sync_nearby" then
+        local ok, nearby_radius = GLOBAL.pcall(function()
+            if GLOBAL.GetModConfigData ~= nil then
+                return GLOBAL.GetModConfigData("search_radius", "nearby_crafting")
+            end
+            return nil
+        end)
+        if ok and type(nearby_radius) == "number" and nearby_radius > 0 then
+            return nearby_radius
+        end
+        return 12 -- 兜底与附近取材制作默认值一致（3 格地皮 = 12 单位）
+    end
+    return 0
+end
+
+local CHESTER_OPEN_RANGE = ResolveChesterOpenRange(CHESTER_OPEN_RANGE_CFG)
+
 -- 汇总 12 个标点预设标签（优先读取 scripts/custom_pin_labels.lua 中的自定义项，其余使用 Mod 管理界面配置）
 local DEFAULT_PIN_PRESETS = {
     "基地", "猪王", "牛群", "矿区",
@@ -124,4 +151,10 @@ if ENABLE_MAP_PINS then
         label_mode = MAP_PIN_LABELS,
         preset_labels = LoadPinPresetLabels(),
     })
+end
+
+-- 模块 5：远程打开切斯特（及海难鹈鹕 / 哈姆雷特鸟箱）
+if CHESTER_OPEN_RANGE and CHESTER_OPEN_RANGE > 0 then
+    local RemoteChester = GLOBAL.require("remote_chester")
+    RemoteChester.Init(ENV, CHESTER_OPEN_RANGE)
 end
