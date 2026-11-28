@@ -145,11 +145,12 @@ local MapPinOverlay = Class(Widget, function(self, map_widget, config)
     self.hint_text:SetColour(226 / 255, 206 / 255, 170 / 255, 0.92)
     self.hint_text:SetClickable(false)
 
-    -- 标点新建/编辑弹窗
+    -- 标点新建/编辑弹窗（传入用户配置的预设标签）
     self.dialog = self:AddChild(MapPinDialog(
         function(payload) self:OnDialogConfirm(payload) end,
         function(pin_id) self:OnDialogDelete(pin_id) end,
-        nil
+        nil,
+        self.config.preset_labels
     ))
 end)
 

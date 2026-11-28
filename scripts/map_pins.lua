@@ -47,7 +47,7 @@ local function AccumulateMapPan(mw, dx, dy, GLOBAL)
     mw._qol_pan_wz = (mw._qol_pan_wz or 0) + zoom * (-dx * cos_h + dy * sin_h)
 end
 
-function MapPins.Init(env, label_mode)
+function MapPins.Init(env, opts)
     local GLOBAL = env.GLOBAL
     local TheInput = GLOBAL.TheInput
     local CONTROL_PRIMARY = GLOBAL.CONTROL_PRIMARY
@@ -55,6 +55,15 @@ function MapPins.Init(env, label_mode)
     local CONTROL_ACCEPT = GLOBAL.CONTROL_ACCEPT
     local CONTROL_CANCEL = GLOBAL.CONTROL_CANCEL
     local CONTROL_MAP = GLOBAL.CONTROL_MAP
+
+    local label_mode = "always"
+    local preset_labels = nil
+    if type(opts) == "table" then
+        label_mode = opts.label_mode or "always"
+        preset_labels = opts.preset_labels
+    elseif type(opts) == "string" then
+        label_mode = opts
+    end
 
     local MapPinOverlay = GLOBAL.require("widgets/map_pin_overlay")
 
@@ -120,7 +129,8 @@ function MapPins.Init(env, label_mode)
         end
 
         local overlay = self:AddChild(MapPinOverlay(self.minimap, {
-            label_mode = label_mode or "always",
+            label_mode = label_mode,
+            preset_labels = preset_labels,
         }))
         self._qol_pin_overlay = overlay
         self.minimap._qol_pin_overlay = overlay
@@ -141,10 +151,12 @@ function MapPins.Init(env, label_mode)
             return old_become_inactive(scr, ...)
         end
 
-        -- 每帧同步名称标签与悬停状态；弹窗打开时屏蔽 WASD 平移与按键缩放
+        -- 每帧同步名称标签与悬停状态；弹窗打开时驱动长按退格并屏蔽 WASD 平移与按键缩放
         local old_onupdate = self.OnUpdate
         self.OnUpdate = function(scr, dt, ...)
-            if not overlay:IsDialogOpen() then
+            if overlay:IsDialogOpen() then
+                overlay.dialog:OnDialogUpdate(dt)
+            else
                 old_onupdate(scr, dt, ...)
             end
             overlay:Refresh()

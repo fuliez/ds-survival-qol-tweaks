@@ -1,7 +1,7 @@
 name = "生存体验优化"
-description = "针对《饥荒：单机版》四处常用体验进行克制、零性能损耗的系统性优化，全部功能均提供独立开关：\n\n1. 精炼材料堆叠对齐：精炼产物的堆叠上限若低于原材料，自动提升至与原材料一致（绳子/石砖/布/石灰岩/空瓶子/毒腺/金块/合金 → 40，木板 → 20）。\n2. 独立背包装备槽：新增专属背包槽位，使背包与服装/护甲彻底分离（防具与服装仍保持互斥，并保护旋涡斗篷），内置单通道躯干贴图协调器防止脱衣变裸体。\n3. 地图迷雾匹配最远视距：直接调用引擎原生 MiniMap 揭雾倍率接口（默认 1.75x），完整兼容海难/哈姆雷特的船只、海盗帽与飓风视野机制。\n4. 大地图小旗子标点：在大地图空白处右键插上 8 色手绘小旗子并命名（含自由输入 + 12 个一键常用中文标签），右键已有标点可随时改色、重命名或删除，各世界独立保存且停用不坏档。\n\n兼容本体 / 巨人国 / 海难 / 哈姆雷特，兼容「背包右键整理」「附近取材制作」「箱子与冰箱扩容」。"
+description = "针对《饥荒：单机版》四处常用体验进行克制、零性能损耗的系统性优化，全部功能均提供独立开关：\n\n1. 精炼材料堆叠对齐：精炼产物的堆叠上限若低于原材料，自动提升至与原材料一致（绳子/石砖/布/石灰岩/空瓶子/毒腺/金块/合金 → 40，木板 → 20）。\n2. 独立背包装备槽：新增专属背包槽位，使背包与服装/护甲彻底分离（防具与服装仍保持互斥，并保护旋涡斗篷），内置单通道躯干贴图协调器防止脱衣变裸体。\n3. 地图迷雾匹配最远视距：直接调用引擎原生 MiniMap 揭雾倍率接口（默认 1.75x），完整兼容海难/哈姆雷特的船只、海盗帽与飓风视野机制。\n4. 大地图小旗子标点：在大地图空白处右键插上 8 色手绘小旗子并命名（支持自由输入英数、UTF-8 逐字退格删除、替换/追加拼接以及 12 个可在 Mod 配置界面自由定制的中文预设标签），右键已有标点可随时改色、重命名或删除，各世界独立保存且停用不坏档。\n\n兼容本体 / 巨人国 / 海难 / 哈姆雷特，兼容「背包右键整理」「附近取材制作」「箱子与冰箱扩容」。"
 author = "fuliez"
-version = "1.1.0"
+version = "1.1.1"
 forumthread = ""
 
 -- 饥荒单机版（含 WeGame / Steam 全 DLC）固定为 API Version 6
@@ -14,6 +14,73 @@ hamlet_compatible = true
 
 icon_atlas = "modicon.xml"
 icon = "modicon.tex"
+
+-- 全 DLC 高频中文地标词库（供 12 个预设标签槽位在 Mod 管理界面自由搭配）
+local PRESET_LABEL_OPTIONS =
+{
+    { description = "基地", data = "基地" },
+    { description = "分基地", data = "分基地" },
+    { description = "猪王", data = "猪王" },
+    { description = "猪村", data = "猪村" },
+    { description = "牛群", data = "牛群" },
+    { description = "矿区", data = "矿区" },
+    { description = "金矿", data = "金矿" },
+    { description = "石矿", data = "石矿" },
+    { description = "Boss", data = "Boss" },
+    { description = "虫洞", data = "虫洞" },
+    { description = "洞口", data = "洞口" },
+    { description = "齿轮", data = "齿轮" },
+    { description = "沼泽", data = "沼泽" },
+    { description = "资源", data = "资源" },
+    { description = "危险", data = "危险" },
+    { description = "传送", data = "传送" },
+    { description = "农场", data = "农场" },
+    { description = "蜘蛛", data = "蜘蛛" },
+    { description = "蜂巢", data = "蜂巢" },
+    { description = "高鸟", data = "高鸟" },
+    { description = "狗窝", data = "狗窝" },
+    { description = "海象", data = "海象" },
+    { description = "企鹅", data = "企鹅" },
+    { description = "格罗姆", data = "格罗姆" },
+    { description = "切斯特", data = "切斯特" },
+    { description = "桦树林", data = "桦树林" },
+    { description = "芦苇", data = "芦苇" },
+    { description = "陷阱", data = "陷阱" },
+    { description = "避暑点", data = "避暑点" },
+    { description = "探索", data = "探索" },
+    { description = "龙蝇", data = "龙蝇" },
+    { description = "鹿鹅", data = "鹿鹅" },
+    { description = "熊獾", data = "熊獾" },
+    { description = "巨鹿", data = "巨鹿" },
+    { description = "兔村", data = "兔村" },
+    { description = "远古", data = "远古" },
+    { description = "遗迹", data = "遗迹" },
+    { description = "祭坛", data = "祭坛" },
+    { description = "码头", data = "码头" },
+    { description = "火山", data = "火山" },
+    { description = "章鱼王", data = "章鱼王" },
+    { description = "剑鱼", data = "剑鱼" },
+    { description = "虎鲨", data = "虎鲨" },
+    { description = "海妖", data = "海妖" },
+    { description = "猴岛", data = "猴岛" },
+    { description = "珊瑚", data = "珊瑚" },
+    { description = "猪镇", data = "猪镇" },
+    { description = "商店", data = "商店" },
+    { description = "宫殿", data = "宫殿" },
+    { description = "蚂蚁洞", data = "蚂蚁洞" },
+    { description = "大蛇", data = "大蛇" },
+    { description = "鸟岛", data = "鸟岛" },
+    { description = "不显示(留空)", data = "" },
+}
+
+local function MakePresetOption(idx, default_val)
+    return {
+        name = "pin_preset_" .. idx,
+        label = "预设标签 " .. idx,
+        options = PRESET_LABEL_OPTIONS,
+        default = default_val,
+    }
+end
 
 configuration_options =
 {
@@ -82,4 +149,16 @@ configuration_options =
         },
         default = "always",
     },
+    MakePresetOption(1, "基地"),
+    MakePresetOption(2, "猪王"),
+    MakePresetOption(3, "牛群"),
+    MakePresetOption(4, "矿区"),
+    MakePresetOption(5, "Boss"),
+    MakePresetOption(6, "虫洞"),
+    MakePresetOption(7, "洞口"),
+    MakePresetOption(8, "齿轮"),
+    MakePresetOption(9, "沼泽"),
+    MakePresetOption(10, "资源"),
+    MakePresetOption(11, "危险"),
+    MakePresetOption(12, "传送"),
 }

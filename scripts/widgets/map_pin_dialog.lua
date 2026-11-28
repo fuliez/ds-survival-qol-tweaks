@@ -3,8 +3,8 @@
 -- 功能：
 --   - 支持新建标点与编辑/删除已有标点
 --   - 8 色手绘小旗子图标可视化选择
---   - 自由文本输入框（支持英数符号与 Ctrl+V 剪贴板粘贴，回车直接确认）
---   - 12 个一键常用中文标签快捷栏（弥补单机版老引擎无 IME 中文输入法的限制）
+--   - 稳健输入框：鼠标移出不掉焦点、UTF-8 逐字精准退格（支持长按连删）、回车直接确认
+--   - 最多 12 个可在 Mod 配置界面自由定制的中文预设标签，支持「替换 / 追加」拼接模式
 --   - 自动适配 HUD 缩放与屏幕边缘防溢出定位
 -- ============================================================================
 
@@ -18,18 +18,44 @@ local QoLMapPins = require "components/qol_mappins"
 
 local PIN_ATLAS = "images/map_pins.xml"
 
-local PANEL_W = 340
-local PANEL_H = 316
+local PANEL_W = 348
+local PANEL_H = 324
 local PAD_X = 16
 local SCREEN_MARGIN = 14
+local MAX_TEXT_BYTES = 36
 
-local PRESET_LABELS = {
+local BACKSPACE_INITIAL_DELAY = 0.38
+local BACKSPACE_REPEAT_INTERVAL = 0.055
+
+local FALLBACK_PRESETS = {
     "基地", "猪王", "牛群", "矿区",
     "Boss", "虫洞", "洞口", "齿轮",
     "沼泽", "资源", "危险", "传送",
 }
 
-local MapPinDialog = Class(Widget, function(self, on_confirm, on_delete, on_close)
+-- 安全删除字符串末尾一个完整的 UTF-8 字符（绝不截断半个汉字导致乱码）
+local function RemoveLastUtf8Char(str)
+    if type(str) ~= "string" then
+        return ""
+    end
+    local len = #str
+    if len == 0 then
+        return ""
+    end
+    local i = len
+    while i > 1 do
+        local b = string.byte(str, i)
+        -- UTF-8 多字节续字节范围为 0x80..0xBF (128..191)
+        if b >= 128 and b <= 191 then
+            i = i - 1
+        else
+            break
+        end
+    end
+    return string.sub(str, 1, i - 1)
+end
+
+local MapPinDialog = Class(Widget, function(self, on_confirm, on_delete, on_close, preset_labels)
     Widget._ctor(self, "QoLMapPinDialog")
 
     self.on_confirm = on_confirm
@@ -42,9 +68,28 @@ local MapPinDialog = Class(Widget, function(self, on_confirm, on_delete, on_clos
     self.target_wx = 0
     self.target_wz = 0
     self.selected_color = "red"
+    self.input_text = ""
+    self.append_mode = false -- false: 点击预设标签替换；true: 点击预设标签追加拼接
+
+    -- Backspace 长按连删状态
+    self.bs_held = false
+    self.bs_timer = 0
+
+    local presets = preset_labels
+    if type(presets) ~= "table" then
+        presets = FALLBACK_PRESETS
+    end
+    self.preset_labels = presets
+
+    local has_presets = #self.preset_labels > 0
+    local preset_rows = has_presets and math.ceil(math.min(#self.preset_labels, 12) / 4) or 0
+    local panel_h = has_presets and (224 + preset_rows * 32) or 212
+    if panel_h > PANEL_H then
+        panel_h = PANEL_H
+    end
 
     self.panel_w = PANEL_W
-    self.panel_h = PANEL_H
+    self.panel_h = panel_h
 
     -- 与 TheInput:GetScreenPosition() 一致的左下角屏幕坐标系
     self:SetHAnchor(ANCHOR_LEFT)
@@ -54,22 +99,22 @@ local MapPinDialog = Class(Widget, function(self, on_confirm, on_delete, on_clos
 
     -- 外层柔和阴影
     self.shadow = self.panel:AddChild(Image("images/global.xml", "square.tex"))
-    self.shadow:SetSize(PANEL_W + 10, PANEL_H + 10)
+    self.shadow:SetSize(PANEL_W + 10, panel_h + 10)
     self.shadow:SetPosition(4, -4, 0)
     self.shadow:SetTint(0, 0, 0, 0.5)
     self.shadow:SetClickable(false)
 
     -- 复古暗金外边框
     self.border = self.panel:AddChild(Image("images/global.xml", "square.tex"))
-    self.border:SetSize(PANEL_W + 4, PANEL_H + 4)
+    self.border:SetSize(PANEL_W + 4, panel_h + 4)
     self.border:SetTint(146 / 255, 118 / 255, 80 / 255, 0.96)
 
     -- 深木褐底板
     self.bg = self.panel:AddChild(Image("images/global.xml", "square.tex"))
-    self.bg:SetSize(PANEL_W, PANEL_H)
+    self.bg:SetSize(PANEL_W, panel_h)
     self.bg:SetTint(28 / 255, 22 / 255, 17 / 255, 0.96)
 
-    local top_y = PANEL_H * 0.5
+    local top_y = panel_h * 0.5
 
     -- 顶部标题
     self.title = self.panel:AddChild(Text(UIFONT, 26))
@@ -127,22 +172,33 @@ local MapPinDialog = Class(Widget, function(self, on_confirm, on_delete, on_clos
         self.color_buttons[cdef.id] = btn
     end
 
-    -- 2. 名称输入框（支持英数/剪贴板粘贴 + 清空按钮）
-    local name_label = self.panel:AddChild(Text(UIFONT, 19))
-    name_label:SetString("标点名称（可输入英数或点选下方中文标签）")
+    -- 2. 名称输入框（直接敲英数、Backspace 逐字删、右上角支持切换「替换/追加」拼接模式）
+    local name_label = self.panel:AddChild(Text(UIFONT, 18))
+    name_label:SetString("标点名称（英数直输 / 预设中文可配）")
     name_label:SetColour(198 / 255, 178 / 255, 142 / 255, 1)
-    name_label:SetPosition(0, top_y - 120, 0)
-    name_label:SetRegionSize(PANEL_W - PAD_X * 2, 22)
+    name_label:SetPosition(-36, top_y - 120, 0)
+    name_label:SetRegionSize(PANEL_W - PAD_X * 2 - 76, 22)
     name_label:SetHAlign(ANCHOR_LEFT)
 
+    self.mode_btn = self:CreateChipButton("点选:替换", 74, 22, function()
+        self.append_mode = not self.append_mode
+        self:UpdateModeButtonLabel()
+    end)
+    self.mode_btn:SetPosition(PANEL_W * 0.5 - PAD_X - 37, top_y - 120, 0)
+    self.mode_btn:SetTextSize(16)
+    self.mode_btn:SetTooltip("切换点击预设标签时是替换名称还是追加拼接")
+    if not has_presets then
+        self.mode_btn:Hide()
+    end
+
     local input_y = top_y - 148
-    local input_w = PANEL_W - PAD_X * 2 - 48
+    local input_w = PANEL_W - PAD_X * 2 - 50
     local input_x = -PANEL_W * 0.5 + PAD_X + input_w * 0.5
 
     self.input_border = self.panel:AddChild(Image("images/global.xml", "square.tex"))
     self.input_border:SetSize(input_w + 2, 32)
     self.input_border:SetPosition(input_x, input_y, 0)
-    self.input_border:SetTint(146 / 255, 118 / 255, 80 / 255, 0.85)
+    self.input_border:SetTint(176 / 255, 142 / 255, 92 / 255, 0.92)
     self.input_border:SetClickable(false)
 
     self.input_bg = self.panel:AddChild(Image("images/global.xml", "square.tex"))
@@ -157,43 +213,56 @@ local MapPinDialog = Class(Widget, function(self, on_confirm, on_delete, on_clos
     self.name_input:SetHAlign(ANCHOR_LEFT)
     self.name_input:SetVAlign(ANCHOR_MIDDLE)
     self.name_input:SetColour(245 / 255, 236 / 255, 214 / 255, 1)
-    self.name_input:SetTextLengthLimit(36)
+    self.name_input:SetTextLengthLimit(MAX_TEXT_BYTES)
     if self.name_input.SetAllowClipboardPaste ~= nil then
         self.name_input:SetAllowClipboardPaste(true)
+    end
+    -- 关键修复：弹窗打开期间鼠标移到颜色/预设按钮上绝不退出编辑状态
+    self.name_input.OnLoseFocus = function(ed)
+        Widget.OnLoseFocus(ed)
     end
     self.name_input.OnTextEntered = function()
         self:Confirm()
     end
 
     -- 清空名称按钮
-    self.clear_btn = self:CreateStyledButton("清空", 42, 30, 18, function()
-        self.name_input:SetString("")
-        self.name_input:SetEditing(true)
+    self.clear_btn = self:CreateStyledButton("清空", 44, 30, 18, function()
+        self:SetInputText("")
     end)
-    self.clear_btn:SetPosition(PANEL_W * 0.5 - PAD_X - 21, input_y, 0)
+    self.clear_btn:SetPosition(PANEL_W * 0.5 - PAD_X - 22, input_y, 0)
 
-    -- 3. 12 个一键常用中文预设标签（4 列 × 3 行）
+    -- 3. 预设中文标签区（最多 12 个，4 列 × N 行，来源于 Mod 配置或 custom_pin_labels.lua）
     self.preset_buttons = {}
-    local cols = 4
-    local gap_x = 6
-    local gap_y = 6
-    local chip_w = math.floor((PANEL_W - PAD_X * 2 - (cols - 1) * gap_x) / cols)
-    local chip_h = 26
-    local grid_start_x = -PANEL_W * 0.5 + PAD_X + chip_w * 0.5
-    local grid_start_y = top_y - 186
+    if has_presets then
+        local cols = 4
+        local gap_x = 6
+        local gap_y = 6
+        local chip_w = math.floor((PANEL_W - PAD_X * 2 - (cols - 1) * gap_x) / cols)
+        local chip_h = 26
+        local grid_start_x = -PANEL_W * 0.5 + PAD_X + chip_w * 0.5
+        local grid_start_y = top_y - 186
 
-    for idx, label in ipairs(PRESET_LABELS) do
-        local col_i = (idx - 1) % cols
-        local row_i = math.floor((idx - 1) / cols)
-        local bx = grid_start_x + col_i * (chip_w + gap_x)
-        local by = grid_start_y - row_i * (chip_h + gap_y)
+        local count = math.min(#self.preset_labels, 12)
+        for idx = 1, count do
+            local label = self.preset_labels[idx]
+            local col_i = (idx - 1) % cols
+            local row_i = math.floor((idx - 1) / cols)
+            local bx = grid_start_x + col_i * (chip_w + gap_x)
+            local by = grid_start_y - row_i * (chip_h + gap_y)
 
-        local chip = self:CreateChipButton(label, chip_w, chip_h, function()
-            self.name_input:SetString(label)
-            self.name_input:SetEditing(true)
-        end)
-        chip:SetPosition(bx, by, 0)
-        table.insert(self.preset_buttons, chip)
+            local chip = self:CreateChipButton(label, chip_w, chip_h, function()
+                if self.append_mode then
+                    local combined = (self.input_text or "") .. label
+                    if #combined <= MAX_TEXT_BYTES then
+                        self:SetInputText(combined)
+                    end
+                else
+                    self:SetInputText(label)
+                end
+            end)
+            chip:SetPosition(bx, by, 0)
+            table.insert(self.preset_buttons, chip)
+        end
     end
 
     -- 4. 底部操作栏（新建：确认 / 取消；编辑：保存 / 删除 / 取消）
@@ -205,7 +274,6 @@ local MapPinDialog = Class(Widget, function(self, on_confirm, on_delete, on_clos
         self:Delete()
     end)
     self.cancel_btn = self:CreateStyledButton("取消", 96, 36, 22, function()
-        self:PlayClickSound()
         self:Close()
     end)
 
@@ -216,6 +284,12 @@ local MapPinDialog = Class(Widget, function(self, on_confirm, on_delete, on_clos
 
     self:Hide()
 end)
+
+function MapPinDialog:UpdateModeButtonLabel()
+    if self.mode_btn ~= nil then
+        self.mode_btn:SetText(self.append_mode and "点选:追加" or "点选:替换")
+    end
+end
 
 function MapPinDialog:PlayClickSound()
     if TheFrontEnd ~= nil and TheFrontEnd.GetSound ~= nil then
@@ -269,6 +343,41 @@ function MapPinDialog:CreateChipButton(label, width, height, onclick)
     return btn
 end
 
+function MapPinDialog:GetInputText()
+    if self.name_input ~= nil then
+        local widget_str = nil
+        if self.name_input.GetLineEditString ~= nil then
+            widget_str = self.name_input:GetLineEditString()
+        else
+            widget_str = self.name_input:GetString()
+        end
+        if type(widget_str) == "string" then
+            self.input_text = widget_str
+        end
+    end
+    return self.input_text or ""
+end
+
+function MapPinDialog:SetInputText(str)
+    self.input_text = type(str) == "string" and str or ""
+    if self.name_input ~= nil then
+        self.name_input:SetString(self.input_text)
+        if self.is_open then
+            self.name_input.editing = true
+            if self.name_input.inst ~= nil and self.name_input.inst.TextWidget ~= nil then
+                self.name_input.inst.TextWidget:ShowEditCursor(true)
+            end
+        end
+    end
+end
+
+function MapPinDialog:DeleteLastChar()
+    local cur = self:GetInputText()
+    if #cur > 0 then
+        self:SetInputText(RemoveLastUtf8Char(cur))
+    end
+end
+
 function MapPinDialog:SelectColor(color_id)
     self.selected_color = color_id
     for id, hl in pairs(self.color_highlights) do
@@ -285,7 +394,7 @@ function MapPinDialog:IsOpen()
 end
 
 function MapPinDialog:IsEditingText()
-    return self:IsOpen() and self.name_input ~= nil and self.name_input.editing == true
+    return self:IsOpen()
 end
 
 function MapPinDialog:IsPointInside(x, y)
@@ -314,7 +423,6 @@ function MapPinDialog:PositionNearScreenPoint(screen_pos)
     local mx = (screen_pos and screen_pos.x) or (sw * 0.5)
     local my = (screen_pos and screen_pos.y) or (sh * 0.5)
 
-    -- 优先弹出在鼠标右上方，空间不足时自动翻转并夹紧在屏幕内
     local px = mx + half_w + 18
     if px + half_w + SCREEN_MARGIN > sw then
         px = mx - half_w - 18
@@ -332,10 +440,12 @@ function MapPinDialog:OpenCreate(wx, wz, default_color, screen_pos)
     self.target_wx = wx
     self.target_wz = wz
     self.is_open = true
+    self.bs_held = false
+    self.bs_timer = 0
 
     self.title:SetString("新建地图标点")
     self:SelectColor(default_color or "red")
-    self.name_input:SetString("")
+    self:SetInputText("")
 
     local footer_y = -self.panel_h * 0.5 + 28
     self.confirm_btn.o_pos = nil
@@ -362,10 +472,12 @@ function MapPinDialog:OpenEdit(pin, screen_pos)
     self.target_wx = pin.x
     self.target_wz = pin.z
     self.is_open = true
+    self.bs_held = false
+    self.bs_timer = 0
 
     self.title:SetString("编辑地图标点")
     self:SelectColor(pin.color or "red")
-    self.name_input:SetString(pin.name or "")
+    self:SetInputText(pin.name or "")
 
     local footer_y = -self.panel_h * 0.5 + 28
     self.confirm_btn.o_pos = nil
@@ -388,14 +500,7 @@ function MapPinDialog:Confirm()
     if not self:IsOpen() then
         return
     end
-    local text = ""
-    if self.name_input ~= nil then
-        if self.name_input.GetLineEditString ~= nil then
-            text = self.name_input:GetLineEditString() or ""
-        else
-            text = self.name_input:GetString() or ""
-        end
-    end
+    local text = self:GetInputText()
 
     local payload = {
         mode = self.mode,
@@ -434,6 +539,8 @@ function MapPinDialog:Close()
         return
     end
     self.is_open = false
+    self.bs_held = false
+    self.bs_timer = 0
     if self.name_input ~= nil then
         self.name_input:SetEditing(false)
     end
@@ -443,27 +550,81 @@ function MapPinDialog:Close()
     end
 end
 
+-- 驱动长按 Backspace 连删（由 MapScreen:OnUpdate 调用，暂停期间同样流畅生效）
+function MapPinDialog:OnDialogUpdate(dt)
+    if not self:IsOpen() then
+        self.bs_held = false
+        return
+    end
+    if self.bs_held then
+        if not TheInput:IsKeyDown(KEY_BACKSPACE) then
+            self.bs_held = false
+            return
+        end
+        self.bs_timer = self.bs_timer - (dt or 0)
+        if self.bs_timer <= 0 then
+            self:DeleteLastChar()
+            self.bs_timer = BACKSPACE_REPEAT_INTERVAL
+        end
+    end
+end
+
 function MapPinDialog:HandleTextInput(text)
-    if self:IsEditingText() then
-        self.name_input:OnTextInput(text)
+    if not self:IsOpen() or type(text) ~= "string" or #text == 0 then
+        return false
+    end
+    -- 过滤退格/回车/控制字符，防止混入文本
+    local first_byte = string.byte(text, 1)
+    if first_byte ~= nil and (first_byte < 32 or first_byte == 127) then
         return true
     end
-    return false
+    local cur = self:GetInputText()
+    if #cur + #text <= MAX_TEXT_BYTES then
+        self:SetInputText(cur .. text)
+    end
+    return true
 end
 
 function MapPinDialog:HandleRawKey(key, down)
     if not self:IsOpen() then
         return false
     end
-    if self:IsEditingText() then
+
+    if key == KEY_ENTER then
+        if down then
+            self:Confirm()
+        end
+        return true
+    end
+
+    if key == KEY_BACKSPACE then
+        if down then
+            if not self.bs_held then
+                self:DeleteLastChar()
+                self.bs_held = true
+                self.bs_timer = BACKSPACE_INITIAL_DELAY
+            end
+        else
+            self.bs_held = false
+            self.bs_timer = 0
+        end
+        return true
+    end
+
+    if key == KEY_DELETE then
+        if down then
+            self:DeleteLastChar()
+        end
+        return true
+    end
+
+    -- 仅透传 Ctrl+V 粘贴给底层 TextEdit，其余普通按键由 HandleTextInput 统一处理，彻底杜绝双字或误触发快捷键
+    if down and key == KEY_V and TheInput:IsKeyDown(KEY_CTRL) and self.name_input ~= nil then
+        self.name_input.editing = true
         self.name_input:OnRawKey(key, down)
-        return true
+        self.input_text = self:GetInputText()
     end
-    if down and key == KEY_ENTER then
-        self:Confirm()
-        return true
-    end
-    return false
+    return true
 end
 
 return MapPinDialog

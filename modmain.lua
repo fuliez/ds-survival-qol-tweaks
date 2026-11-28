@@ -39,6 +39,55 @@ end
 
 local MAP_PIN_LABELS = GetModConfigData("map_pin_labels") or "always"
 
+-- 汇总 12 个标点预设标签（优先读取 scripts/custom_pin_labels.lua 中的自定义项，其余使用 Mod 管理界面配置）
+local DEFAULT_PIN_PRESETS = {
+    "基地", "猪王", "牛群", "矿区",
+    "Boss", "虫洞", "洞口", "齿轮",
+    "沼泽", "资源", "危险", "传送",
+}
+
+local function LoadPinPresetLabels()
+    local labels = {}
+    local ok, custom = GLOBAL.pcall(GLOBAL.require, "custom_pin_labels")
+    if ok and type(custom) == "table" then
+        for _, item in ipairs(custom) do
+            if type(item) == "string" and item ~= "" then
+                table.insert(labels, item)
+                if #labels >= 12 then
+                    break
+                end
+            end
+        end
+    end
+
+    if #labels < 12 then
+        for idx = 1, 12 do
+            if #labels >= 12 then
+                break
+            end
+            local val = GetModConfigData("pin_preset_" .. tostring(idx))
+            if val == nil then
+                val = DEFAULT_PIN_PRESETS[idx]
+            end
+            if type(val) == "string" and val ~= "" then
+                -- 若 custom_pin_labels 已指定部分槽位，仅补齐未重复项
+                local dup = false
+                for _, existing in ipairs(labels) do
+                    if existing == val then
+                        dup = true
+                        break
+                    end
+                end
+                if not dup then
+                    table.insert(labels, val)
+                end
+            end
+        end
+    end
+
+    return labels
+end
+
 -- 向各子模块暴露统一上下文
 local ENV = {
     GLOBAL = GLOBAL,
@@ -68,8 +117,11 @@ if MAP_REVEAL_MULT and MAP_REVEAL_MULT ~= 1.0 then
     MapReveal.Init(ENV, MAP_REVEAL_MULT)
 end
 
--- 模块 4：大地图右键小旗子标点（8 色旗帜 + 命名 + 编辑/删除）
+-- 模块 4：大地图右键小旗子标点（8 色旗帜 + 命名 + 编辑/删除 + 可定制预设标签）
 if ENABLE_MAP_PINS then
     local MapPins = GLOBAL.require("map_pins")
-    MapPins.Init(ENV, MAP_PIN_LABELS)
+    MapPins.Init(ENV, {
+        label_mode = MAP_PIN_LABELS,
+        preset_labels = LoadPinPresetLabels(),
+    })
 end
