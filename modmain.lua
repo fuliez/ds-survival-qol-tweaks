@@ -7,7 +7,12 @@ Assets =
 {
     Asset("ATLAS", "images/equip_slot_back.xml"),
     Asset("IMAGE", "images/equip_slot_back.tex"),
+    Asset("ATLAS", "images/map_pins.xml"),
+    Asset("IMAGE", "images/map_pins.tex"),
 }
+
+-- 注册大地图 8 色小旗子图集
+AddMinimapAtlas("images/map_pins.xml")
 
 -- 读取配置项
 local REFINE_STACKS_MODE = GetModConfigData("refine_stacks")
@@ -26,6 +31,13 @@ local MAP_REVEAL_MULT = GetModConfigData("map_reveal_mult")
 if type(MAP_REVEAL_MULT) ~= "number" then
     MAP_REVEAL_MULT = 1.75
 end
+
+local ENABLE_MAP_PINS = GetModConfigData("map_pins")
+if ENABLE_MAP_PINS == nil then
+    ENABLE_MAP_PINS = true
+end
+
+local MAP_PIN_LABELS = GetModConfigData("map_pin_labels") or "always"
 
 -- 向各子模块暴露统一上下文
 local ENV = {
@@ -54,4 +66,10 @@ end
 if MAP_REVEAL_MULT and MAP_REVEAL_MULT ~= 1.0 then
     local MapReveal = GLOBAL.require("map_reveal")
     MapReveal.Init(ENV, MAP_REVEAL_MULT)
+end
+
+-- 模块 4：大地图右键小旗子标点（8 色旗帜 + 命名 + 编辑/删除）
+if ENABLE_MAP_PINS then
+    local MapPins = GLOBAL.require("map_pins")
+    MapPins.Init(ENV, MAP_PIN_LABELS)
 end

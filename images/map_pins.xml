@@ -1,0 +1,13 @@
+<Atlas>
+    <Texture filename="map_pins.tex" />
+    <Elements>
+        <Element name="qol_pin_red.tex" u1="0.001953125" u2="0.248046875" v1="0.751953125" v2="0.998046875" />
+        <Element name="qol_pin_orange.tex" u1="0.251953125" u2="0.498046875" v1="0.751953125" v2="0.998046875" />
+        <Element name="qol_pin_yellow.tex" u1="0.501953125" u2="0.748046875" v1="0.751953125" v2="0.998046875" />
+        <Element name="qol_pin_green.tex" u1="0.751953125" u2="0.998046875" v1="0.751953125" v2="0.998046875" />
+        <Element name="qol_pin_cyan.tex" u1="0.001953125" u2="0.248046875" v1="0.501953125" v2="0.748046875" />
+        <Element name="qol_pin_blue.tex" u1="0.251953125" u2="0.498046875" v1="0.501953125" v2="0.748046875" />
+        <Element name="qol_pin_purple.tex" u1="0.501953125" u2="0.748046875" v1="0.501953125" v2="0.748046875" />
+        <Element name="qol_pin_white.tex" u1="0.751953125" u2="0.998046875" v1="0.501953125" v2="0.748046875" />
+    </Elements>
+</Atlas>
