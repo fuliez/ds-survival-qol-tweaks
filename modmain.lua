@@ -44,7 +44,17 @@ if CHESTER_OPEN_RANGE_CFG == nil then
     CHESTER_OPEN_RANGE_CFG = "sync_nearby"
 end
 
--- 解析远程打开切斯特的距离：默认自动与「附近取材制作 (nearby_crafting)」的 search_radius 保持一致
+local REMOTE_CONTAINER_SCOPE = GetModConfigData("remote_container_scope")
+if REMOTE_CONTAINER_SCOPE == nil then
+    REMOTE_CONTAINER_SCOPE = "chest_and_pet"
+end
+
+local ENABLE_ESC_CLOSE_CONTAINERS = GetModConfigData("esc_close_containers")
+if ENABLE_ESC_CLOSE_CONTAINERS == nil then
+    ENABLE_ESC_CLOSE_CONTAINERS = true
+end
+
+-- 解析远程容器交互距离：默认自动与「附近取材制作 (nearby_crafting)」的 search_radius 保持一致
 local function ResolveChesterOpenRange(cfg)
     if type(cfg) == "number" then
         return cfg
@@ -153,8 +163,14 @@ if ENABLE_MAP_PINS then
     })
 end
 
--- 模块 5：远程打开切斯特（及海难鹈鹕 / 哈姆雷特鸟箱）
+-- 模块 5：储物容器与切斯特远程交互（木箱 / 冰箱 / 各 DLC 储物箱 / 切斯特 / 鹈鹕 / 鸟箱）
 if CHESTER_OPEN_RANGE and CHESTER_OPEN_RANGE > 0 then
     local RemoteChester = GLOBAL.require("remote_chester")
-    RemoteChester.Init(ENV, CHESTER_OPEN_RANGE)
+    RemoteChester.Init(ENV, CHESTER_OPEN_RANGE, REMOTE_CONTAINER_SCOPE)
+end
+
+-- 模块 6：按 ESC 优先关闭打开的外部容器（不误关穿戴背包与驾驶船只）
+if ENABLE_ESC_CLOSE_CONTAINERS then
+    local EscCloseContainers = GLOBAL.require("esc_close_containers")
+    EscCloseContainers.Init(ENV)
 end
