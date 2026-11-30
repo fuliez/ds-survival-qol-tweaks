@@ -59,6 +59,36 @@ if SNOW_VISIBLE_ROADS == nil then
     SNOW_VISIBLE_ROADS = "frost"
 end
 
+local ENABLE_HAMMER_FULL_REFUND = GetModConfigData("hammer_full_refund")
+if ENABLE_HAMMER_FULL_REFUND == nil then
+    ENABLE_HAMMER_FULL_REFUND = true
+end
+
+local ENABLE_FLINGOMATIC_RANGE = GetModConfigData("flingomatic_range")
+if ENABLE_FLINGOMATIC_RANGE == nil then
+    ENABLE_FLINGOMATIC_RANGE = true
+end
+
+local ENABLE_FLINGOMATIC_IGNORE_FIREPIT = GetModConfigData("flingomatic_ignore_firepit")
+if ENABLE_FLINGOMATIC_IGNORE_FIREPIT == nil then
+    ENABLE_FLINGOMATIC_IGNORE_FIREPIT = true
+end
+
+local BATCH_CRAFT_SPEEDUP = GetModConfigData("batch_craft_speedup")
+if type(BATCH_CRAFT_SPEEDUP) ~= "number" then
+    BATCH_CRAFT_SPEEDUP = 4
+end
+
+local QUICK_PICKUP_KEY = GetModConfigData("quick_pickup_key")
+if type(QUICK_PICKUP_KEY) ~= "string" then
+    QUICK_PICKUP_KEY = "V"
+end
+
+local QUICK_PICKUP_RANGE = GetModConfigData("quick_pickup_range")
+if type(QUICK_PICKUP_RANGE) ~= "number" or QUICK_PICKUP_RANGE <= 0 then
+    QUICK_PICKUP_RANGE = 8
+end
+
 local SnowVisibleRoads = nil
 if SNOW_VISIBLE_ROADS ~= "off" then
     SnowVisibleRoads = GLOBAL.require("snow_visible_roads")
@@ -145,6 +175,7 @@ local ENV = {
     AddPrefabPostInitAny = AddPrefabPostInitAny,
     AddComponentPostInit = AddComponentPostInit,
     AddClassPostConstruct = AddClassPostConstruct,
+    AddStategraphPostInit = AddStategraphPostInit,
     AddPlayerPostInit = AddPlayerPostInit,
     AddGamePostInit = AddGamePostInit,
     AddSimPostInit = AddSimPostInit,
@@ -192,4 +223,34 @@ end
 -- 模块 7：冬季积雪显露道路（自然生成小径/卵石路 + 卵石路/石板路地皮）
 if SnowVisibleRoads ~= nil then
     SnowVisibleRoads.Init(ENV, SNOW_VISIBLE_ROADS)
+end
+
+-- 模块 8：用锤子锤拆建筑/家具不亏损材料（玩家锤拆 100% 返还配方材料）
+if ENABLE_HAMMER_FULL_REFUND then
+    local HammerFullRefund = GLOBAL.require("hammer_full_refund")
+    HammerFullRefund.Init(ENV)
+end
+
+-- 模块 9：雪球发射器优化（左键切换常驻范围圈 + 不主动瞄准且免疫溅射熄灭营地火坑）
+if ENABLE_FLINGOMATIC_RANGE or ENABLE_FLINGOMATIC_IGNORE_FIREPIT then
+    local FlingomaticTweaks = GLOBAL.require("flingomatic_tweaks")
+    FlingomaticTweaks.Init(ENV, {
+        enable_range = ENABLE_FLINGOMATIC_RANGE,
+        ignore_firepit = ENABLE_FLINGOMATIC_IGNORE_FIREPIT,
+    })
+end
+
+-- 模块 10：批量制作同种物品渐进加速 + 首次直接长按连做优化
+if BATCH_CRAFT_SPEEDUP and BATCH_CRAFT_SPEEDUP >= 2 then
+    local BatchCraftSpeedup = GLOBAL.require("batch_craft_speedup")
+    BatchCraftSpeedup.Init(ENV, BATCH_CRAFT_SPEEDUP)
+end
+
+-- 模块 11：自定义快捷键一键拾取周围物品（优先级完全同步「背包右键整理」）
+if QUICK_PICKUP_KEY ~= "OFF" and QUICK_PICKUP_KEY ~= "" then
+    local QuickPickup = GLOBAL.require("quick_pickup")
+    QuickPickup.Init(ENV, {
+        key_name = QUICK_PICKUP_KEY,
+        radius = QUICK_PICKUP_RANGE,
+    })
 end
