@@ -54,6 +54,19 @@ if ENABLE_ESC_CLOSE_CONTAINERS == nil then
     ENABLE_ESC_CLOSE_CONTAINERS = true
 end
 
+local SNOW_VISIBLE_ROADS = GetModConfigData("snow_visible_roads")
+if SNOW_VISIBLE_ROADS == nil then
+    SNOW_VISIBLE_ROADS = "frost"
+end
+
+local SnowVisibleRoads = nil
+if SNOW_VISIBLE_ROADS ~= "off" then
+    SnowVisibleRoads = GLOBAL.require("snow_visible_roads")
+    for _, asset in ipairs(SnowVisibleRoads.GetRequiredAssets(Asset, SNOW_VISIBLE_ROADS)) do
+        table.insert(Assets, asset)
+    end
+end
+
 -- 解析远程容器交互距离：默认自动与「附近取材制作 (nearby_crafting)」的 search_radius 保持一致
 local function ResolveChesterOpenRange(cfg)
     if type(cfg) == "number" then
@@ -133,6 +146,7 @@ local ENV = {
     AddComponentPostInit = AddComponentPostInit,
     AddClassPostConstruct = AddClassPostConstruct,
     AddPlayerPostInit = AddPlayerPostInit,
+    AddGamePostInit = AddGamePostInit,
     AddSimPostInit = AddSimPostInit,
 }
 
@@ -173,4 +187,9 @@ end
 if ENABLE_ESC_CLOSE_CONTAINERS then
     local EscCloseContainers = GLOBAL.require("esc_close_containers")
     EscCloseContainers.Init(ENV)
+end
+
+-- 模块 7：冬季积雪显露道路（自然生成小径/卵石路 + 卵石路/石板路地皮）
+if SnowVisibleRoads ~= nil then
+    SnowVisibleRoads.Init(ENV, SNOW_VISIBLE_ROADS)
 end
