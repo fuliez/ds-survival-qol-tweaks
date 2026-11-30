@@ -7,6 +7,8 @@ Assets =
 {
     Asset("ATLAS", "images/equip_slot_back.xml"),
     Asset("IMAGE", "images/equip_slot_back.tex"),
+    Asset("ATLAS", "images/equip_slot_neck.xml"),
+    Asset("IMAGE", "images/equip_slot_neck.tex"),
     Asset("ATLAS", "images/map_pins.xml"),
     Asset("IMAGE", "images/map_pins.tex"),
 }
@@ -23,6 +25,11 @@ end
 local ENABLE_BACKPACK_SLOT = GetModConfigData("backpack_slot")
 if ENABLE_BACKPACK_SLOT == nil then
     ENABLE_BACKPACK_SLOT = true
+end
+
+local ENABLE_AMULET_SLOT = GetModConfigData("amulet_slot")
+if ENABLE_AMULET_SLOT == nil then
+    ENABLE_AMULET_SLOT = true
 end
 
 local BODY_VISUAL_PRIORITY = GetModConfigData("body_visual_priority") or "body"
@@ -191,6 +198,12 @@ end
 if ENABLE_BACKPACK_SLOT then
     local BackpackSlot = GLOBAL.require("backpack_slot")
     BackpackSlot.Init(ENV, BODY_VISUAL_PRIORITY)
+end
+
+-- 模块 12：独立护符装备槽（位于装备栏最右侧 EQUIPSLOTS.NECK）
+if ENABLE_AMULET_SLOT then
+    local AmuletSlot = GLOBAL.require("amulet_slot")
+    AmuletSlot.Init(ENV, BODY_VISUAL_PRIORITY)
 end
 
 -- 模块 3：地图迷雾开启范围匹配最远视距
