@@ -38,12 +38,23 @@ local COBBLEROAD_NOISE_BY_MODE = {
 
 local GROUND_OVERLAY_TARGET = "shaders/ground_overlay.ksh"
 local GROUND_OVERLAY_CUSTOM = "shaders/qol_ground_overlay.ksh"
+local STATE_KEY = "_qol_snow_road_state"
 
 local function IsGroundOverlayPath(filepath)
     if type(filepath) ~= "string" then
         return false
     end
     return filepath == GROUND_OVERLAY_TARGET or filepath == "/" .. GROUND_OVERLAY_TARGET
+end
+
+local function GetSharedState(GLOBAL)
+    -- 严格使用 rawget / rawset 读写 _G，防止触发 data/scripts/strict.lua 未声明全局变量报错
+    local state = GLOBAL.rawget(GLOBAL, STATE_KEY)
+    if type(state) ~= "table" then
+        state = {}
+        GLOBAL.rawset(GLOBAL, STATE_KEY, state)
+    end
+    return state
 end
 
 function SnowVisibleRoads.GetRequiredAssets(Asset, mode)
@@ -68,6 +79,10 @@ end
 
 function SnowVisibleRoads.Init(env, mode)
     local GLOBAL = env.GLOBAL
+    local rawget = GLOBAL.rawget
+    local rawset = GLOBAL.rawset
+    local getmetatable = GLOBAL.getmetatable
+
     local road_shader = ROAD_SHADER_BY_MODE[mode]
     if road_shader == nil then
         return
@@ -77,108 +92,114 @@ function SnowVisibleRoads.Init(env, mode)
     local cobble_noise = COBBLEROAD_NOISE_BY_MODE[mode]
     local include_turfs = (road_noise ~= nil and cobble_noise ~= nil)
 
+    local state = GetSharedState(GLOBAL)
+    state.road_shader = road_shader
+    state.road_noise = road_noise
+    state.cobble_noise = cobble_noise
+    state.turfs_active = include_turfs
+
     -- 1. 在 LoadPrefabFile("prefabs/global") 之前拦截 ground_overlay.ksh 路径解析
-    if include_turfs and type(GLOBAL.resolvefilepath) == "function" then
-        if not GLOBAL._qol_snow_resolve_wrapped then
-            local orig_resolvefilepath = GLOBAL.resolvefilepath
-            GLOBAL._qol_snow_resolve_wrapped = true
-            GLOBAL._qol_snow_orig_resolvefilepath = orig_resolvefilepath
-            GLOBAL.resolvefilepath = function(filepath, ...)
-                if GLOBAL._qol_snow_turfs_active and IsGroundOverlayPath(filepath) then
+    local cur_resolve = rawget(GLOBAL, "resolvefilepath")
+    if include_turfs and type(cur_resolve) == "function" then
+        if not state.resolve_wrapped then
+            local orig_resolvefilepath = cur_resolve
+            state.resolve_wrapped = true
+            state.orig_resolvefilepath = orig_resolvefilepath
+            rawset(GLOBAL, "resolvefilepath", function(filepath, ...)
+                if state.turfs_active and IsGroundOverlayPath(filepath) then
                     return orig_resolvefilepath(GROUND_OVERLAY_CUSTOM, ...)
                 end
                 return orig_resolvefilepath(filepath, ...)
-            end
+            end)
         end
-        GLOBAL._qol_snow_turfs_active = true
-    else
-        GLOBAL._qol_snow_turfs_active = false
     end
 
     -- 2. 安装底层 C++ 渲染管理器原型 Hook（支持热重载与跨世界跳转）
     local function InstallNativeHooks()
+        local resolve_fn = rawget(GLOBAL, "resolvefilepath")
+
         -- 同步更新 TheSim 资源路径映射（兼容游戏已启动后再从模组菜单开启本功能）
-        if include_turfs and GLOBAL.TheSim ~= nil and GLOBAL.TheSim.OnAssetPathResolve ~= nil then
-            local resolved_overlay = GLOBAL.resolvefilepath(GROUND_OVERLAY_CUSTOM)
+        local the_sim = rawget(GLOBAL, "TheSim")
+        if state.turfs_active and the_sim ~= nil and the_sim.OnAssetPathResolve ~= nil and type(resolve_fn) == "function" then
+            local resolved_overlay = resolve_fn(GROUND_OVERLAY_CUSTOM)
             if type(resolved_overlay) == "string" and resolved_overlay ~= "" then
-                GLOBAL.TheSim:OnAssetPathResolve(GROUND_OVERLAY_TARGET, resolved_overlay)
+                the_sim:OnAssetPathResolve(GROUND_OVERLAY_TARGET, resolved_overlay)
             end
         end
 
         -- 2a. 拦截 RoadManager:SetStripEffect（自然生成泥土小径与卵石大道）
-        local rm = GLOBAL.rawget(GLOBAL, "RoadManager")
-        local rm_mt = rm ~= nil and GLOBAL.getmetatable(rm) or nil
+        local rm = rawget(GLOBAL, "RoadManager")
+        local rm_mt = rm ~= nil and getmetatable(rm) or nil
         local rm_idx = rm_mt ~= nil and rm_mt.__index or nil
-        if type(rm_idx) == "table" and type(rm_idx.SetStripEffect) == "function" then
-            rm_idx._qol_road_shader = road_shader
-            if not rm_idx._qol_road_shader_hooked then
-                local orig_set_strip_effect = rm_idx.SetStripEffect
-                rm_idx._qol_road_shader_hooked = true
-                rm_idx.SetStripEffect = function(self, strip, effect_path, ...)
-                    local replacement = rm_idx._qol_road_shader
+        if type(rm_idx) == "table" then
+            local cur_set_effect = rawget(rm_idx, "SetStripEffect")
+            if type(cur_set_effect) == "function" and not rawget(rm_idx, "_qol_road_shader_hooked") then
+                local orig_set_strip_effect = cur_set_effect
+                rawset(rm_idx, "_qol_road_shader_hooked", true)
+                rawset(rm_idx, "SetStripEffect", function(self, strip, effect_path, ...)
+                    local replacement = state.road_shader
                     if replacement ~= nil and effect_path == "shaders/road.ksh" then
                         effect_path = replacement
                     end
                     return orig_set_strip_effect(self, strip, effect_path, ...)
-                end
+                end)
             end
         end
 
         -- 2b. 拦截 MapLayerManager:CreateRenderLayer（卵石路 GROUND.ROAD 与石板路 GROUND.COBBLEROAD 地皮）
-        local mlm = GLOBAL.rawget(GLOBAL, "MapLayerManager")
-        local mlm_mt = mlm ~= nil and GLOBAL.getmetatable(mlm) or nil
+        local mlm = rawget(GLOBAL, "MapLayerManager")
+        local mlm_mt = mlm ~= nil and getmetatable(mlm) or nil
         local mlm_idx = mlm_mt ~= nil and mlm_mt.__index or nil
-        if type(mlm_idx) == "table" and type(mlm_idx.CreateRenderLayer) == "function" then
-            mlm_idx._qol_road_turfs_enabled = include_turfs
-            mlm_idx._qol_road_noise_tex = road_noise
-            mlm_idx._qol_cobble_noise_tex = cobble_noise
-
-            if not mlm_idx._qol_road_layer_hooked then
-                local orig_create_render_layer = mlm_idx.CreateRenderLayer
-                mlm_idx._qol_road_layer_hooked = true
-                mlm_idx.CreateRenderLayer = function(self, tile_type, atlas_path, image_path, noise_path, ...)
-                    if mlm_idx._qol_road_turfs_enabled and type(atlas_path) == "string" then
-                        local ground_tbl = GLOBAL.rawget(GLOBAL, "GROUND")
-                        if ground_tbl ~= nil then
-                            local road_id = GLOBAL.rawget(ground_tbl, "ROAD")
-                            local cobble_id = GLOBAL.rawget(ground_tbl, "COBBLEROAD")
+        if type(mlm_idx) == "table" then
+            local cur_create_layer = rawget(mlm_idx, "CreateRenderLayer")
+            if type(cur_create_layer) == "function" and not rawget(mlm_idx, "_qol_road_layer_hooked") then
+                local orig_create_render_layer = cur_create_layer
+                rawset(mlm_idx, "_qol_road_layer_hooked", true)
+                rawset(mlm_idx, "CreateRenderLayer", function(self, tile_type, atlas_path, image_path, noise_path, ...)
+                    if state.turfs_active and type(atlas_path) == "string" then
+                        local ground_tbl = rawget(GLOBAL, "GROUND")
+                        local r_fn = rawget(GLOBAL, "resolvefilepath")
+                        if ground_tbl ~= nil and type(r_fn) == "function" then
+                            local road_id = rawget(ground_tbl, "ROAD")
+                            local cobble_id = rawget(ground_tbl, "COBBLEROAD")
 
                             -- 严格核对 cobblestone.xml / stoneroad.xml，排除 minimap(map_edge.xml) 与海难内涝(flood.xml)
                             if road_id ~= nil and tile_type == road_id
-                                and mlm_idx._qol_road_noise_tex ~= nil
+                                and state.road_noise ~= nil
                                 and string.find(atlas_path, "cobblestone", 1, true) ~= nil
                             then
-                                noise_path = GLOBAL.resolvefilepath(mlm_idx._qol_road_noise_tex)
+                                noise_path = r_fn(state.road_noise)
                             elseif cobble_id ~= nil and tile_type == cobble_id
-                                and mlm_idx._qol_cobble_noise_tex ~= nil
+                                and state.cobble_noise ~= nil
                                 and string.find(atlas_path, "stoneroad", 1, true) ~= nil
                             then
-                                noise_path = GLOBAL.resolvefilepath(mlm_idx._qol_cobble_noise_tex)
+                                noise_path = r_fn(state.cobble_noise)
                             end
                         end
                     end
                     return orig_create_render_layer(self, tile_type, atlas_path, image_path, noise_path, ...)
-                end
+                end)
             end
         end
     end
 
+    state.install_fn = InstallNativeHooks
+
     -- 关键时序保障：Start() 中 require("gamelogic") 早于 Check_Mods (GamePostInit) 执行，
     -- 因此必须在 LoadAssets 内的 ModManager:RegisterPrefabs 阶段提前完成原生原型挂载。
-    local mod_mgr = GLOBAL.rawget(GLOBAL, "ModManager")
+    local mod_mgr = rawget(GLOBAL, "ModManager")
     if type(mod_mgr) == "table" and type(mod_mgr.RegisterPrefabs) == "function" then
-        if not mod_mgr._qol_snow_reg_wrapped then
+        if not rawget(mod_mgr, "_qol_snow_reg_wrapped") then
             local orig_register_prefabs = mod_mgr.RegisterPrefabs
-            mod_mgr._qol_snow_reg_wrapped = true
-            mod_mgr.RegisterPrefabs = function(self, ...)
+            rawset(mod_mgr, "_qol_snow_reg_wrapped", true)
+            rawset(mod_mgr, "RegisterPrefabs", function(self, ...)
                 local ret = orig_register_prefabs(self, ...)
-                if mod_mgr._qol_snow_install_fn ~= nil then
-                    mod_mgr._qol_snow_install_fn()
+                if state.install_fn ~= nil then
+                    state.install_fn()
                 end
                 return ret
-            end
+            end)
         end
-        mod_mgr._qol_snow_install_fn = InstallNativeHooks
     end
 
     if env.AddGamePostInit ~= nil then
