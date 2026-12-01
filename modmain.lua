@@ -233,7 +233,7 @@ if ENABLE_ESC_CLOSE_CONTAINERS then
     EscCloseContainers.Init(ENV)
 end
 
--- 模块 7：冬季积雪显露自然道路（泥土小径与卵石大道）
+-- 模块 7：冬季积雪显露道路（自然道路着色器 + 人工卵石路/哈姆雷特石板路视口池化拼图）
 if SnowVisibleRoads ~= nil then
     SnowVisibleRoads.Init(ENV, SNOW_VISIBLE_ROADS)
 end
