@@ -293,7 +293,6 @@ local function IsEligiblePickupItem(ent, player, world, is_boating)
     if ent:HasTag("INLIMBO")
         or ent:HasTag("INTERIOR_LIMBO")
         or ent:HasTag("sunken")
-        or ent:HasTag("falling")
         or ent:HasTag("FX")
         or ent:HasTag("NOCLICK")
         or ent:HasTag("bookshelfed")
@@ -301,6 +300,14 @@ local function IsEligiblePickupItem(ent, player, world, is_boating)
         or ent:HasTag("trinket_pedestal")
     then
         return false
+    end
+
+    -- 仅排除高空坠落物（如椰子树高空坠落的椰子 y > 2），允许刚掉落弹跳中或低空卡住 falling 标签的普通掉落物直接拾取
+    if ent:HasTag("falling") and ent.Transform ~= nil then
+        local _, iy, _ = ent.Transform:GetWorldPosition()
+        if iy ~= nil and iy > 2.0 then
+            return false
+        end
     end
 
     -- 排除燃烧中且不可燃拾的物品
@@ -615,6 +622,9 @@ local function ExecuteQuickPickup(GLOBAL, player, radius)
                     -- 清除过期的 prevslot/prevcontainer，避免塞入已关闭或无关旧容器
                     target_item.prevslot = nil
                     target_item.prevcontainer = nil
+                    if target_item:HasTag("falling") then
+                        target_item:RemoveTag("falling")
+                    end
 
                     player:PushEvent("onpickup", { item = target_item })
                     if target_item:IsValid() then
@@ -649,7 +659,6 @@ end
 
 function QuickPickup.Init(env, opts)
     local GLOBAL = env.GLOBAL
-    local TheInput = GLOBAL.TheInput
     local type = GLOBAL.type
 
     opts = opts or {}
@@ -668,8 +677,11 @@ function QuickPickup.Init(env, opts)
         return
     end
 
-    local KEY_CTRL = GLOBAL.rawget(GLOBAL, "KEY_CTRL")
-    local KEY_ALT = GLOBAL.rawget(GLOBAL, "KEY_ALT")
+    -- 兼容极少数虚拟键盘/远程桌面发送大写 ASCII (65..90，constants.lua 中无冲突键码)
+    local upper_keycode = nil
+    if keycode >= 97 and keycode <= 122 then
+        upper_keycode = keycode - 32
+    end
 
     env.AddClassPostConstruct("screens/playerhud", function(self)
         local old_onrawkey = self.OnRawKey
@@ -682,19 +694,17 @@ function QuickPickup.Init(env, opts)
                 return true
             end
 
-            if down and key == keycode and hud.shown then
+            if down and (key == keycode or (upper_keycode ~= nil and key == upper_keycode)) and hud.shown then
                 local is_paused_fn = GLOBAL.rawget(GLOBAL, "IsPaused")
                 if type(is_paused_fn) == "function" and is_paused_fn() then
                     return false
                 end
-                if TheInput ~= nil then
-                    if (KEY_CTRL ~= nil and TheInput:IsKeyDown(KEY_CTRL))
-                        or (KEY_ALT ~= nil and TheInput:IsKeyDown(KEY_ALT))
-                    then
-                        return false
-                    end
-                end
 
+                -- 注意：绝不在此处检查 TheInput:IsKeyDown(KEY_ALT / KEY_CTRL)。
+                -- 单机版窗口失焦（如 Alt+Tab 切窗、Ctrl+Shift/Ctrl+Space 切输入法、截图热键或远程桌面）
+                -- 会丢失修饰键抬起事件导致 IsKeyDown 长期卡死为 true，从而让一键拾取反复失效；
+                -- PlayerHud:OnRawKey 仅在主游戏界面为顶层时触发（天然隔离暂停/地图/控制台/弹窗），
+                -- 且主画面无文本剪贴板组合键，无需依赖容易卡死的修饰键轮询。
                 local owner = hud.owner or (GLOBAL.GetPlayer and GLOBAL.GetPlayer() or nil)
                 if owner ~= nil then
                     ExecuteQuickPickup(GLOBAL, owner, radius)
