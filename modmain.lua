@@ -96,6 +96,11 @@ if type(QUICK_PICKUP_RANGE) ~= "number" or QUICK_PICKUP_RANGE <= 0 then
     QUICK_PICKUP_RANGE = 8
 end
 
+local CAMERA_RESET_KEY = GetModConfigData("camera_reset_key")
+if type(CAMERA_RESET_KEY) ~= "string" then
+    CAMERA_RESET_KEY = "MOUSE_MIDDLE"
+end
+
 local SnowVisibleRoads = nil
 if SNOW_VISIBLE_ROADS ~= "off" then
     SnowVisibleRoads = GLOBAL.require("snow_visible_roads")
@@ -265,5 +270,13 @@ if QUICK_PICKUP_KEY ~= "OFF" and QUICK_PICKUP_KEY ~= "" then
     QuickPickup.Init(ENV, {
         key_name = QUICK_PICKUP_KEY,
         radius = QUICK_PICKUP_RANGE,
+    })
+end
+
+-- 模块 13：自定义快捷键一键恢复初始视角朝向（45° 最短路径平滑回正，兼容大地图）
+if CAMERA_RESET_KEY ~= "OFF" and CAMERA_RESET_KEY ~= "" then
+    local CameraReset = GLOBAL.require("camera_reset")
+    CameraReset.Init(ENV, {
+        key_name = CAMERA_RESET_KEY,
     })
 end
