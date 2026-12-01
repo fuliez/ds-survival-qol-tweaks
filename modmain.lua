@@ -253,7 +253,7 @@ if ENABLE_FLINGOMATIC_RANGE or ENABLE_FLINGOMATIC_IGNORE_FIREPIT then
     })
 end
 
--- 模块 10：批量制作同种物品渐进加速 + 首次直接长按连做优化
+-- 模块 10：批量制作同种物品 & 火上连烤同种食物渐进加速 + 长按连做优化
 if BATCH_CRAFT_SPEEDUP and BATCH_CRAFT_SPEEDUP >= 2 then
     local BatchCraftSpeedup = GLOBAL.require("batch_craft_speedup")
     BatchCraftSpeedup.Init(ENV, BATCH_CRAFT_SPEEDUP)
