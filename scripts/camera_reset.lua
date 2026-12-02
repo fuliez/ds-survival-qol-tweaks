@@ -207,6 +207,9 @@ function CameraReset.Init(env, opts)
                         if scr._qol_pin_overlay ~= nil and scr._qol_pin_overlay.Refresh ~= nil then
                             scr._qol_pin_overlay:Refresh()
                         end
+                        if scr._qol_boss_overlay ~= nil and scr._qol_boss_overlay.Refresh ~= nil then
+                            scr._qol_boss_overlay:Refresh()
+                        end
                         return true
                     end
                 end
@@ -227,6 +230,9 @@ function CameraReset.Init(env, opts)
                     if ResetCameraHeading(GLOBAL, true) then
                         if scr._qol_pin_overlay ~= nil and scr._qol_pin_overlay.Refresh ~= nil then
                             scr._qol_pin_overlay:Refresh()
+                        end
+                        if scr._qol_boss_overlay ~= nil and scr._qol_boss_overlay.Refresh ~= nil then
+                            scr._qol_boss_overlay:Refresh()
                         end
                         return true
                     end

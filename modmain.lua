@@ -11,6 +11,8 @@ Assets =
     Asset("IMAGE", "images/equip_slot_neck.tex"),
     Asset("ATLAS", "images/map_pins.xml"),
     Asset("IMAGE", "images/map_pins.tex"),
+    Asset("ATLAS", "images/boss_map_icons.xml"),
+    Asset("IMAGE", "images/boss_map_icons.tex"),
 }
 
 -- 注册大地图 8 色小旗子图集
@@ -45,6 +47,19 @@ if ENABLE_MAP_PINS == nil then
 end
 
 local MAP_PIN_LABELS = GetModConfigData("map_pin_labels") or "always"
+
+local BOSS_MAP_MODE = GetModConfigData("boss_map_mode")
+if BOSS_MAP_MODE == nil then
+    BOSS_MAP_MODE = "always"
+end
+
+local BOSS_MAP_SCOPE = GetModConfigData("boss_map_scope") or "all"
+local BOSS_MAP_LABELS = GetModConfigData("boss_map_labels") or "name_hover_hp"
+
+-- 仅已探索区域模式需要把 Boss 专属徽章图集注册给引擎原生 MiniMap
+if BOSS_MAP_MODE == "explored" then
+    AddMinimapAtlas("images/boss_map_icons.xml")
+end
 
 local CHESTER_OPEN_RANGE_CFG = GetModConfigData("chester_open_range")
 if CHESTER_OPEN_RANGE_CFG == nil then
@@ -215,6 +230,16 @@ end
 if MAP_REVEAL_MULT and MAP_REVEAL_MULT ~= 1.0 then
     local MapReveal = GLOBAL.require("map_reveal")
     MapReveal.Init(ENV, MAP_REVEAL_MULT)
+end
+
+-- 模块 14：Boss 地图位置显示（先于 map_pins 挂载，确保浮层严格位于标点命名弹窗之下）
+if BOSS_MAP_MODE == "always" or BOSS_MAP_MODE == "explored" then
+    local BossMapIcons = GLOBAL.require("boss_map_icons")
+    BossMapIcons.Init(ENV, {
+        mode = BOSS_MAP_MODE,
+        scope = BOSS_MAP_SCOPE,
+        label_mode = BOSS_MAP_LABELS,
+    })
 end
 
 -- 模块 4：大地图右键小旗子标点（8 色旗帜 + 命名 + 编辑/删除 + 可定制预设标签）

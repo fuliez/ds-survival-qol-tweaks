@@ -1,0 +1,23 @@
+<Atlas>
+    <Texture filename="boss_map_icons.tex" />
+    <Elements>
+        <Element name="qol_boss_deerclops.tex" u1="0.0009765625" u2="0.1240234375" v1="0.8759765625" v2="0.9990234375" />
+        <Element name="qol_boss_bearger.tex" u1="0.1259765625" u2="0.2490234375" v1="0.8759765625" v2="0.9990234375" />
+        <Element name="qol_boss_moose.tex" u1="0.2509765625" u2="0.3740234375" v1="0.8759765625" v2="0.9990234375" />
+        <Element name="qol_boss_dragonfly.tex" u1="0.3759765625" u2="0.4990234375" v1="0.8759765625" v2="0.9990234375" />
+        <Element name="qol_boss_minotaur.tex" u1="0.5009765625" u2="0.6240234375" v1="0.8759765625" v2="0.9990234375" />
+        <Element name="qol_boss_tigershark.tex" u1="0.6259765625" u2="0.7490234375" v1="0.8759765625" v2="0.9990234375" />
+        <Element name="qol_boss_twister.tex" u1="0.7509765625" u2="0.8740234375" v1="0.8759765625" v2="0.9990234375" />
+        <Element name="qol_boss_kraken.tex" u1="0.8759765625" u2="0.9990234375" v1="0.8759765625" v2="0.9990234375" />
+        <Element name="qol_boss_pugalisk.tex" u1="0.0009765625" u2="0.1240234375" v1="0.7509765625" v2="0.8740234375" />
+        <Element name="qol_boss_ancient_herald.tex" u1="0.1259765625" u2="0.2490234375" v1="0.7509765625" v2="0.8740234375" />
+        <Element name="qol_boss_ancient_hulk.tex" u1="0.2509765625" u2="0.3740234375" v1="0.7509765625" v2="0.8740234375" />
+        <Element name="qol_boss_antqueen.tex" u1="0.3759765625" u2="0.4990234375" v1="0.7509765625" v2="0.8740234375" />
+        <Element name="qol_boss_spiderqueen.tex" u1="0.0009765625" u2="0.1240234375" v1="0.6259765625" v2="0.7490234375" />
+        <Element name="qol_boss_leif.tex" u1="0.1259765625" u2="0.2490234375" v1="0.6259765625" v2="0.7490234375" />
+        <Element name="qol_boss_treeguard.tex" u1="0.2509765625" u2="0.3740234375" v1="0.6259765625" v2="0.7490234375" />
+        <Element name="qol_boss_deciduous.tex" u1="0.3759765625" u2="0.4990234375" v1="0.6259765625" v2="0.7490234375" />
+        <Element name="qol_boss_warg.tex" u1="0.5009765625" u2="0.6240234375" v1="0.6259765625" v2="0.7490234375" />
+        <Element name="qol_boss_spat.tex" u1="0.6259765625" u2="0.7490234375" v1="0.6259765625" v2="0.7490234375" />
+    </Elements>
+</Atlas>

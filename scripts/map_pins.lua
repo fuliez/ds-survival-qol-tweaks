@@ -17,36 +17,6 @@ local WORLD_PREFABS = {
     "porkland",
 }
 
-local function ResetMapPan(mw)
-    mw._qol_pan_wx = 0
-    mw._qol_pan_wz = 0
-end
-
--- 将 MapWidget:Offset(dx, dy) 累积转换为世界坐标中心偏移 (pan_wx, pan_wz)
--- 数学依据：
---   屏幕正右 u_right = (-sin_h, +cos_h), 屏幕正上 u_up = (-cos_h, -sin_h)
---   地图画面移动 (+dx, +dy) => 屏幕中心对应世界点移动 (-dx * zoom) * u_right + (-dy * zoom) * u_up
-local function AccumulateMapPan(mw, dx, dy, GLOBAL)
-    if mw == nil or mw.minimap == nil then
-        return
-    end
-    if dx == 0 and dy == 0 then
-        return
-    end
-
-    local zoom = mw.minimap:GetZoom() or 1
-    local heading = 45
-    if GLOBAL.TheCamera ~= nil and GLOBAL.TheCamera.GetHeading ~= nil then
-        heading = GLOBAL.TheCamera:GetHeading()
-    end
-    local rad = heading * math.pi / 180
-    local cos_h = math.cos(rad)
-    local sin_h = math.sin(rad)
-
-    mw._qol_pan_wx = (mw._qol_pan_wx or 0) + zoom * (dx * sin_h + dy * cos_h)
-    mw._qol_pan_wz = (mw._qol_pan_wz or 0) + zoom * (-dx * cos_h + dy * sin_h)
-end
-
 function MapPins.Init(env, opts)
     local GLOBAL = env.GLOBAL
     local TheInput = GLOBAL.TheInput
@@ -65,6 +35,7 @@ function MapPins.Init(env, opts)
         label_mode = opts
     end
 
+    local MapCoordCore = GLOBAL.require("map_coord_core")
     local MapPinOverlay = GLOBAL.require("widgets/map_pin_overlay")
 
     -- 1. 给全 DLC 世界实体挂载标点数据持久化组件
@@ -76,51 +47,8 @@ function MapPins.Init(env, opts)
         end)
     end
 
-    -- 2. Hook MapWidget：统一捕获拖拽与 WASD 平移，并在弹窗打开时锁住背景拖拽
-    env.AddClassPostConstruct("widgets/mapwidget", function(self)
-        ResetMapPan(self)
-
-        local old_offset = self.Offset
-        self.Offset = function(mw, dx, dy, ...)
-            AccumulateMapPan(mw, dx or 0, dy or 0, GLOBAL)
-            return old_offset(mw, dx, dy, ...)
-        end
-
-        local old_onshow = self.OnShow
-        self.OnShow = function(mw, ...)
-            ResetMapPan(mw)
-            return old_onshow(mw, ...)
-        end
-
-        local old_onhide = self.OnHide
-        self.OnHide = function(mw, ...)
-            mw.lastpos = nil
-            return old_onhide(mw, ...)
-        end
-
-        -- 覆写 OnUpdate：鼠标左键拖拽统一走 mw:Offset(dx, dy)，且弹窗打开时禁止误拖地图
-        self.OnUpdate = function(mw, dt)
-            if not mw.shown then
-                return
-            end
-            if mw._qol_pin_overlay ~= nil and mw._qol_pin_overlay:IsDialogOpen() then
-                mw.lastpos = nil
-                return
-            end
-            if TheInput:IsControlPressed(CONTROL_PRIMARY) then
-                local pos = TheInput:GetScreenPosition()
-                if mw.lastpos ~= nil then
-                    local scale = 0.25
-                    local dx = scale * (pos.x - mw.lastpos.x)
-                    local dy = scale * (pos.y - mw.lastpos.y)
-                    mw:Offset(dx, dy)
-                end
-                mw.lastpos = pos
-            else
-                mw.lastpos = nil
-            end
-        end
-    end)
+    -- 2. 注册共享 MapWidget 平移追踪 Hook（幂等，与 boss_map_icons 共享）
+    MapCoordCore.EnsureHook(env)
 
     -- 3. Hook MapScreen：挂接浮层与右键弹窗，完整接管按键与鼠标交互
     env.AddClassPostConstruct("screens/mapscreen", function(self)
@@ -138,7 +66,7 @@ function MapPins.Init(env, opts)
         -- 打开/关闭大地图时重置状态与刷新
         local old_become_active = self.OnBecomeActive
         self.OnBecomeActive = function(scr, ...)
-            ResetMapPan(scr.minimap)
+            MapCoordCore.ResetPan(scr.minimap)
             local ret = old_become_active(scr, ...)
             overlay:CloseDialog()
             overlay:Refresh()
@@ -156,6 +84,9 @@ function MapPins.Init(env, opts)
         self.OnUpdate = function(scr, dt, ...)
             if overlay:IsDialogOpen() then
                 overlay.dialog:OnDialogUpdate(dt)
+                if scr._qol_boss_overlay ~= nil and scr._qol_boss_overlay.Refresh ~= nil then
+                    scr._qol_boss_overlay:Refresh()
+                end
             else
                 old_onupdate(scr, dt, ...)
             end

@@ -12,21 +12,13 @@ local Image = require "widgets/image"
 local Text = require "widgets/text"
 local QoLMapPins = require "components/qol_mappins"
 local MapPinDialog = require "widgets/map_pin_dialog"
+local MapCoordCore = require "map_coord_core"
 
--- 单机版 MiniMap 渲染比例常数（zoom = 1 时每世界单位对应的屏幕像素）
-local MAP_PIXEL_SCALE = 4.5
 local HIT_RADIUS_PX = 26
 local LABEL_OFFSET_Y = -22
 
 local function IsInHamletInterior()
-    local world = GetWorld and GetWorld() or nil
-    if world ~= nil and world.components ~= nil and world.components.interiorspawner ~= nil then
-        local spawner = world.components.interiorspawner
-        if spawner.IsInInterior ~= nil and spawner:IsInInterior() then
-            return true
-        end
-    end
-    return false
+    return MapCoordCore.IsInHamletInterior()
 end
 
 local function GetPinManager()
@@ -168,74 +160,19 @@ function MapPinOverlay:CloseDialog()
     end
 end
 
--- 获取当前大地图坐标系状态（玩家位置、世界平移偏移、缩放、相机朝向正余弦）
+-- 获取当前大地图坐标系状态（复用共享 MapCoordCore）
 function MapPinOverlay:GetMapProjectionParams()
-    local player = GetPlayer and GetPlayer() or nil
-    if player == nil or not player:IsValid() or self.map_widget == nil or self.map_widget.minimap == nil then
-        return nil
-    end
-
-    local px, _, pz = player.Transform:GetWorldPosition()
-    local pan_wx = self.map_widget._qol_pan_wx or 0
-    local pan_wz = self.map_widget._qol_pan_wz or 0
-
-    local zoom = self.map_widget.minimap:GetZoom() or 1
-    if zoom <= 0.01 then
-        zoom = 0.01
-    end
-
-    local heading = 45
-    if TheCamera ~= nil and TheCamera.GetHeading ~= nil then
-        heading = TheCamera:GetHeading()
-    end
-    local rad = heading * math.pi / 180
-    local cos_h = math.cos(rad)
-    local sin_h = math.sin(rad)
-
-    local sw, sh = TheSim:GetScreenSize()
-    return {
-        cx_world = px + pan_wx,
-        cz_world = pz + pan_wz,
-        zoom = zoom,
-        cos_h = cos_h,
-        sin_h = sin_h,
-        sw = sw,
-        sh = sh,
-    }
+    return MapCoordCore.GetProjectionParams(self.map_widget)
 end
 
 -- 世界坐标 (wx, wz) -> 屏幕像素坐标 (sx, sy)
 function MapPinOverlay:WorldToScreen(wx, wz, p)
-    p = p or self:GetMapProjectionParams()
-    if p == nil then
-        return nil, nil
-    end
-    local dwx = wx - p.cx_world
-    local dwz = wz - p.cz_world
-
-    -- 屏幕正右 u_right = (-sin_h, +cos_h), 屏幕正上 u_up = (-cos_h, -sin_h)
-    local right_world = dwx * (-p.sin_h) + dwz * p.cos_h
-    local up_world = dwx * (-p.cos_h) + dwz * (-p.sin_h)
-
-    local scale = MAP_PIXEL_SCALE / p.zoom
-    local sx = p.sw * 0.5 + right_world * scale
-    local sy = p.sh * 0.5 + up_world * scale
-    return sx, sy
+    return MapCoordCore.WorldToScreen(self.map_widget, wx, wz, p)
 end
 
 -- 屏幕像素坐标 (sx, sy) -> 世界坐标 (wx, wz)
 function MapPinOverlay:ScreenToWorld(sx, sy, p)
-    p = p or self:GetMapProjectionParams()
-    if p == nil then
-        return nil, nil
-    end
-    local inv_scale = p.zoom / MAP_PIXEL_SCALE
-    local right_world = (sx - p.sw * 0.5) * inv_scale
-    local up_world = (sy - p.sh * 0.5) * inv_scale
-
-    local wx = p.cx_world + right_world * (-p.sin_h) + up_world * (-p.cos_h)
-    local wz = p.cz_world + right_world * p.cos_h + up_world * (-p.sin_h)
-    return wx, wz
+    return MapCoordCore.ScreenToWorld(self.map_widget, sx, sy, p)
 end
 
 -- 查找离屏幕坐标 (mx, my) 最近且在命中半径内的标点
