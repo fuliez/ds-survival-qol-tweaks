@@ -13,9 +13,10 @@ local Widget = require "widgets/widget"
 local Image = require "widgets/image"
 local Text = require "widgets/text"
 local MapCoordCore = require "map_coord_core"
+local BossTrackerCore = require "boss_tracker_core"
 local BossMapIcons = require "boss_map_icons"
 
-local BOSS_ATLAS = BossMapIcons.ATLAS
+local BOSS_ATLAS = BossTrackerCore.ATLAS
 
 local MAJOR_ICON_SIZE = 40
 local MAJOR_ICON_HOVER_SIZE = 46
@@ -26,53 +27,8 @@ local HIT_RADIUS_PX = 24
 local HP_BAR_MIN_WIDTH = 72
 local HP_BAR_HEIGHT = 5
 
-local function FormatNumber(n)
-    if type(n) ~= "number" then
-        return "0"
-    end
-    return tostring(math.max(0, math.floor(n + 0.5)))
-end
-
--- 读取 Boss 实时血量信息（或毒桦栗树剩余砍伐次数）
 local function GetBossVitalInfo(inst, def)
-    if inst == nil or not inst:IsValid() then
-        return nil
-    end
-
-    if def ~= nil and def.is_deciduous_monster then
-        local workable = inst.components ~= nil and inst.components.workable or nil
-        local left = workable ~= nil and workable.workleft or nil
-        if type(left) == "number" and left > 0 then
-            local max_chops = TUNING and TUNING.DECIDUOUS_CHOPS_MONSTER or 12
-            if type(max_chops) ~= "number" or max_chops <= 0 then
-                max_chops = 12
-            end
-            local pct = math.min(1, math.max(0, left / max_chops))
-            return {
-                text = "砍伐 " .. FormatNumber(left) .. "/" .. FormatNumber(max_chops),
-                pct = pct,
-                is_work = true,
-            }
-        end
-        return nil
-    end
-
-    local health = inst.components ~= nil and inst.components.health or nil
-    if health == nil then
-        return nil
-    end
-
-    local cur = health.currenthealth or 0
-    local max = health.maxhealth or 0
-    if max <= 0 then
-        return nil
-    end
-    local pct = math.min(1, math.max(0, cur / max))
-    return {
-        text = FormatNumber(cur) .. " / " .. FormatNumber(max),
-        pct = pct,
-        is_work = false,
-    }
+    return BossTrackerCore.GetBossVitalInfo(inst, def)
 end
 
 -- 单个 Boss 地图标记控件（徽章图标 + 悬停高光圈 + 名称/血量胶囊）

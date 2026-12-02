@@ -56,6 +56,14 @@ end
 local BOSS_MAP_SCOPE = GetModConfigData("boss_map_scope") or "all"
 local BOSS_MAP_LABELS = GetModConfigData("boss_map_labels") or "name_hover_hp"
 
+local BOSS_HEALTH_BAR_MODE = GetModConfigData("boss_health_bar")
+if BOSS_HEALTH_BAR_MODE == nil then
+    BOSS_HEALTH_BAR_MODE = "smart"
+end
+
+local BOSS_HEALTH_BAR_SCOPE_CFG = GetModConfigData("boss_health_bar_scope") or "sync_map"
+local BOSS_HEALTH_BAR_SCOPE = (BOSS_HEALTH_BAR_SCOPE_CFG == "sync_map") and BOSS_MAP_SCOPE or BOSS_HEALTH_BAR_SCOPE_CFG
+
 -- 仅已探索区域模式需要把 Boss 专属徽章图集注册给引擎原生 MiniMap
 if BOSS_MAP_MODE == "explored" then
     AddMinimapAtlas("images/boss_map_icons.xml")
@@ -239,6 +247,15 @@ if BOSS_MAP_MODE == "always" or BOSS_MAP_MODE == "explored" then
         mode = BOSS_MAP_MODE,
         scope = BOSS_MAP_SCOPE,
         label_mode = BOSS_MAP_LABELS,
+    })
+end
+
+-- 模块 15：Boss 战斗血条（屏幕顶部居中主/副双血条，共享 BossTrackerCore 与 18 枚专属徽章）
+if BOSS_HEALTH_BAR_MODE == "smart" or BOSS_HEALTH_BAR_MODE == "combat_only" then
+    local BossHealthBar = GLOBAL.require("boss_health_bar")
+    BossHealthBar.Init(ENV, {
+        mode = BOSS_HEALTH_BAR_MODE,
+        scope = BOSS_HEALTH_BAR_SCOPE,
     })
 end
 
