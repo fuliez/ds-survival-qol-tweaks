@@ -1,7 +1,7 @@
 name = "生存体验优化"
-description = "针对《饥荒：单机版》十八项高频痛点的轻量零损耗优化（各项均可在配置页独立开关）：\n\n• 精炼堆叠对齐 / 独立背包槽与护符槽\n• 迷雾揭开倍率 / 大地图小旗子标点\n• Boss 地图穿雾定位与顶部战斗血条\n• 储物与切斯特远程开箱 / ESC 先关容器\n• 冬季积雪显露道路 / 锤拆建筑全额返材\n• 雪球机显范围且不灭火坑 / 批量制作烤食加速\n• 远古科技蓝图解锁 / 可修复装备归零保留\n• 雇佣石虾防围墙闪现越狱\n• 快捷键优先级一键拾取 / 一键视角回正\n\n全 DLC 兼容（本体/巨人国/海难/哈姆雷特），详尽说明见 README.md。"
+description = "针对《饥荒：单机版》十九项高频痛点的轻量零损耗优化（各项均可在配置页独立开关）：\n\n• 精炼堆叠对齐 / 独立背包槽与护符槽\n• 迷雾揭开倍率 / 大地图小旗子标点\n• Boss 地图穿雾定位与顶部战斗血条\n• 储物与切斯特远程开箱 / ESC 先关容器\n• 冬季积雪显露道路 / 锤拆建筑全额返材\n• 雪球机显范围且不灭火坑 / 批量制作烤食加速\n• 制作栏提示音效与图标跳动独立开关\n• 远古科技蓝图解锁 / 可修复装备归零保留\n• 雇佣石虾防围墙闪现越狱\n• 快捷键优先级一键拾取 / 一键视角回正\n\n全 DLC 兼容（本体/巨人国/海难/哈姆雷特），详尽说明见 README.md。"
 author = "fuliez"
-version = "1.12.0"
+version = "1.13.0"
 forumthread = ""
 
 -- 饥荒单机版（含 WeGame / Steam 全 DLC）固定为 API Version 6
@@ -304,6 +304,28 @@ configuration_options =
             { description = "关闭(原版速度)", data = 0 },
         },
         default = 4,
+    },
+    {
+        name = "craft_tab_sound",
+        label = "制作栏提示音效",
+        options =
+        {
+            { description = "全部关闭(推荐)", data = "off" },
+            { description = "仅保留新配方解锁音", data = "research_only" },
+            { description = "原版全部开启", data = "on" },
+        },
+        default = "off",
+    },
+    {
+        name = "craft_tab_bounce",
+        label = "制作栏图标跳动",
+        options =
+        {
+            { description = "全部关闭(推荐)", data = "off" },
+            { description = "仅保留新配方跳动", data = "research_only" },
+            { description = "原版全部开启", data = "on" },
+        },
+        default = "off",
     },
     {
         name = "ancient_prototype_unlock",

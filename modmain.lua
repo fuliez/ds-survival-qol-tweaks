@@ -109,6 +109,16 @@ if type(BATCH_CRAFT_SPEEDUP) ~= "number" then
     BATCH_CRAFT_SPEEDUP = 4
 end
 
+local CRAFT_TAB_SOUND = GetModConfigData("craft_tab_sound")
+if CRAFT_TAB_SOUND == nil then
+    CRAFT_TAB_SOUND = "off"
+end
+
+local CRAFT_TAB_BOUNCE = GetModConfigData("craft_tab_bounce")
+if CRAFT_TAB_BOUNCE == nil then
+    CRAFT_TAB_BOUNCE = "off"
+end
+
 local ANCIENT_PROTOTYPE_UNLOCK = GetModConfigData("ancient_prototype_unlock")
 if ANCIENT_PROTOTYPE_UNLOCK == nil then
     ANCIENT_PROTOTYPE_UNLOCK = "ancient_only"
@@ -319,6 +329,15 @@ end
 if BATCH_CRAFT_SPEEDUP and BATCH_CRAFT_SPEEDUP >= 2 then
     local BatchCraftSpeedup = GLOBAL.require("batch_craft_speedup")
     BatchCraftSpeedup.Init(ENV, BATCH_CRAFT_SPEEDUP)
+end
+
+-- 模块 19：左侧制作栏可制作提示音与图标跳动自定义开关（保留静态绿底与灯泡）
+if CRAFT_TAB_SOUND ~= "on" or CRAFT_TAB_BOUNCE ~= "on" then
+    local CraftTabFeedback = GLOBAL.require("craft_tab_feedback")
+    CraftTabFeedback.Init(ENV, {
+        sound_mode = CRAFT_TAB_SOUND,
+        bounce_mode = CRAFT_TAB_BOUNCE,
+    })
 end
 
 -- 模块 16：远古科技（及可选海难黑曜石科技）原型蓝图解锁
