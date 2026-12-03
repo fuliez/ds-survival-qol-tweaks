@@ -14,10 +14,11 @@
 --      OnAssetPathResolve，不能安全劫持全局地皮着色器；本模块采用「视口池化地面图层」：
 --      - 无雪期（春/夏/秋、洞穴、火山、海难、哈姆雷特无雪态，snow <= 0.01）：完全休眠，
 --        0 实体、0 定时器、0 开销，巨人国春季泥水光泽 100% 原版保留。
---      - 冬季积雪期：监听 snowcoverchange 与 Map:SetTile，仅在玩家镜头周围视野内复用
---        轻量不存盘 FX 实体池（LAYER_BACKGROUND, SortOrder = 0，位于积雪之上、池塘/
---        农田/木桥/建筑/角色与阴影之下），使用提取自原版 cobblestone.tex / stoneroad.tex
---        的 1:1 4 邻接 16 态无缝拼图，随雪深平滑淡入（薄霜透底 / 无雪高对比），草叉挖铺实时生效。
+--      - 冬季积雪期：监听 snowcoverchange、seasonChange 与 Map:SetTile，仅在镜头视野内复用
+--        轻量不存盘 FX 实体池（LAYER_BACKGROUND, SortOrder = 1，同原版 penguin_ice 位于积雪之上、
+--        木桥/石桥(2)与池塘/农田/雪球机范围圈(3)及建筑/角色与阴影之下），使用提取自原版
+--        cobblestone.tex / stoneroad.tex 的 1:1 4 邻接 16 态无缝拼图，随雪深平滑淡入
+--        （薄霜透底 / 无雪高对比），草叉挖铺实时生效。
 -- ============================================================================
 
 local SnowVisibleRoads = {}
@@ -249,6 +250,11 @@ function SnowVisibleRoads.Init(env, mode)
             local get_sm = rawget(GLOBAL, "GetSeasonManager")
             local sm = type(get_sm) == "function" and get_sm() or nil
             if sm ~= nil then
+                -- 巨人国/海难/哈姆雷特切入春季瞬间 forest.lua 会将覆盖层切为 mud.tex 并改由湿度驱动，
+                -- 即使残留 ground_snow_level 尚未融完也不再显示白雪，直接短路清场。
+                if type(sm.IsSpring) == "function" and sm:IsSpring() then
+                    return 0
+                end
                 if type(sm.GetSnowPercent) == "function" then
                     return sm:GetSnowPercent() or 0
                 elseif type(sm.ground_snow_level) == "number" then
@@ -298,7 +304,9 @@ function SnowVisibleRoads.Init(env, mode)
             ent.AnimState:SetBuild(OVERLAY_BUILD)
             ent.AnimState:SetOrientation(on_ground_orient)
             ent.AnimState:SetLayer(layer_bg)
-            ent.AnimState:SetSortOrder(0)
+            -- 单机版无 LAYER_GROUND：MapComponent 地形与积雪位于 LAYER_BACKGROUND 的 SortOrder 0 之上、1 之下；
+            -- 设为 1（同原版冬季 penguin_ice）即可显露于积雪之上，同时严格低于木桥(2)、农田/池塘/范围圈(3)。
+            ent.AnimState:SetSortOrder(1)
 
             ent:AddTag("FX")
             ent:AddTag("NOCLICK")
@@ -576,8 +584,9 @@ function SnowVisibleRoads.Init(env, mode)
             end
         end
 
-        -- 监听积雪变化与哈姆雷特室内切换事件
+        -- 监听积雪变化、季节切换（冬转春立即清场）与哈姆雷特室内切换事件
         world:ListenForEvent("snowcoverchange", OnSnowOrInteriorChanged)
+        world:ListenForEvent("seasonChange", OnSnowOrInteriorChanged)
         world:ListenForEvent("enterinterior", OnSnowOrInteriorChanged)
         world:ListenForEvent("exitinterior", OnSnowOrInteriorChanged)
         world:ListenForEvent("onremove", DestroyController)
