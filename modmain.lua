@@ -109,6 +109,11 @@ if type(BATCH_CRAFT_SPEEDUP) ~= "number" then
     BATCH_CRAFT_SPEEDUP = 4
 end
 
+local ANCIENT_PROTOTYPE_UNLOCK = GetModConfigData("ancient_prototype_unlock")
+if ANCIENT_PROTOTYPE_UNLOCK == nil then
+    ANCIENT_PROTOTYPE_UNLOCK = "ancient_only"
+end
+
 local QUICK_PICKUP_KEY = GetModConfigData("quick_pickup_key")
 if type(QUICK_PICKUP_KEY) ~= "string" then
     QUICK_PICKUP_KEY = "V"
@@ -304,6 +309,12 @@ end
 if BATCH_CRAFT_SPEEDUP and BATCH_CRAFT_SPEEDUP >= 2 then
     local BatchCraftSpeedup = GLOBAL.require("batch_craft_speedup")
     BatchCraftSpeedup.Init(ENV, BATCH_CRAFT_SPEEDUP)
+end
+
+-- 模块 16：远古科技（及可选海难黑曜石科技）原型蓝图解锁
+if ANCIENT_PROTOTYPE_UNLOCK == "ancient_only" or ANCIENT_PROTOTYPE_UNLOCK == "ancient_and_obsidian" then
+    local AncientPrototypeUnlock = GLOBAL.require("ancient_prototype_unlock")
+    AncientPrototypeUnlock.Init(ENV, ANCIENT_PROTOTYPE_UNLOCK)
 end
 
 -- 模块 11：自定义快捷键一键拾取周围物品（优先级完全同步「背包右键整理」）
