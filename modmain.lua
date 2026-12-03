@@ -114,6 +114,11 @@ if ANCIENT_PROTOTYPE_UNLOCK == nil then
     ANCIENT_PROTOTYPE_UNLOCK = "ancient_only"
 end
 
+local KEEP_REPAIRABLE_EQUIP = GetModConfigData("keep_repairable_equip")
+if KEEP_REPAIRABLE_EQUIP == nil then
+    KEEP_REPAIRABLE_EQUIP = "all"
+end
+
 local QUICK_PICKUP_KEY = GetModConfigData("quick_pickup_key")
 if type(QUICK_PICKUP_KEY) ~= "string" then
     QUICK_PICKUP_KEY = "V"
@@ -315,6 +320,12 @@ end
 if ANCIENT_PROTOTYPE_UNLOCK == "ancient_only" or ANCIENT_PROTOTYPE_UNLOCK == "ancient_and_obsidian" then
     local AncientPrototypeUnlock = GLOBAL.require("ancient_prototype_unlock")
     AncientPrototypeUnlock.Init(ENV, ANCIENT_PROTOTYPE_UNLOCK)
+end
+
+-- 模块 17：可修复消耗类装备耐久归 0 不消失（0% 自动卸下进背包并禁止穿戴，修复后恢复）
+if KEEP_REPAIRABLE_EQUIP == "all" or KEEP_REPAIRABLE_EQUIP == "refuel_only" then
+    local KeepRepairableEquip = GLOBAL.require("keep_repairable_equip")
+    KeepRepairableEquip.Init(ENV, KEEP_REPAIRABLE_EQUIP)
 end
 
 -- 模块 11：自定义快捷键一键拾取周围物品（优先级完全同步「背包右键整理」）
