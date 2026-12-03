@@ -119,6 +119,11 @@ if KEEP_REPAIRABLE_EQUIP == nil then
     KEEP_REPAIRABLE_EQUIP = "all"
 end
 
+local ROCKY_LEASH_MODE = GetModConfigData("rocky_leash_mode")
+if ROCKY_LEASH_MODE == nil then
+    ROCKY_LEASH_MODE = "smart"
+end
+
 local QUICK_PICKUP_KEY = GetModConfigData("quick_pickup_key")
 if type(QUICK_PICKUP_KEY) ~= "string" then
     QUICK_PICKUP_KEY = "V"
@@ -326,6 +331,12 @@ end
 if KEEP_REPAIRABLE_EQUIP == "all" or KEEP_REPAIRABLE_EQUIP == "refuel_only" then
     local KeepRepairableEquip = GLOBAL.require("keep_repairable_equip")
     KeepRepairableEquip.Init(ENV, KEEP_REPAIRABLE_EQUIP)
+end
+
+-- 模块 18：雇佣石虾瞬移行为优化（智能围闭防越狱 / 仅地表禁用 / 完全禁用 + 虫洞/洞穴/室内门联动）
+if ROCKY_LEASH_MODE == "smart" or ROCKY_LEASH_MODE == "surface_disable" or ROCKY_LEASH_MODE == "disable" then
+    local RockyLeashTweaks = GLOBAL.require("rocky_leash_tweaks")
+    RockyLeashTweaks.Init(ENV, ROCKY_LEASH_MODE)
 end
 
 -- 模块 11：自定义快捷键一键拾取周围物品（优先级完全同步「背包右键整理」）
