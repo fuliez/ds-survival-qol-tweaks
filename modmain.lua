@@ -84,11 +84,6 @@ if ENABLE_ESC_CLOSE_CONTAINERS == nil then
     ENABLE_ESC_CLOSE_CONTAINERS = true
 end
 
-local SNOW_VISIBLE_ROADS = GetModConfigData("snow_visible_roads")
-if SNOW_VISIBLE_ROADS == nil then
-    SNOW_VISIBLE_ROADS = "frost"
-end
-
 local ENABLE_HAMMER_FULL_REFUND = GetModConfigData("hammer_full_refund")
 if ENABLE_HAMMER_FULL_REFUND == nil then
     ENABLE_HAMMER_FULL_REFUND = true
@@ -139,6 +134,11 @@ if type(BEEFALO_ROAD_SPEED) ~= "number" then
     BEEFALO_ROAD_SPEED = 1.3
 end
 
+local FRIDGE_PACK_PRIORITY = GetModConfigData("fridge_pack_priority")
+if FRIDGE_PACK_PRIORITY == nil then
+    FRIDGE_PACK_PRIORITY = "all_perishable"
+end
+
 local QUICK_PICKUP_KEY = GetModConfigData("quick_pickup_key")
 if type(QUICK_PICKUP_KEY) ~= "string" then
     QUICK_PICKUP_KEY = "V"
@@ -152,16 +152,6 @@ end
 local CAMERA_RESET_KEY = GetModConfigData("camera_reset_key")
 if type(CAMERA_RESET_KEY) ~= "string" then
     CAMERA_RESET_KEY = "MOUSE_MIDDLE"
-end
-
-local SnowVisibleRoads = nil
-if SNOW_VISIBLE_ROADS ~= "off" then
-    SnowVisibleRoads = GLOBAL.require("snow_visible_roads")
-    local ground_tbl = GLOBAL.rawget(GLOBAL, "GROUND")
-    local has_cobbleroad = type(ground_tbl) == "table" and GLOBAL.rawget(ground_tbl, "COBBLEROAD") ~= nil
-    for _, asset in ipairs(SnowVisibleRoads.GetRequiredAssets(Asset, SNOW_VISIBLE_ROADS, has_cobbleroad)) do
-        table.insert(Assets, asset)
-    end
 end
 
 -- 解析远程容器交互距离：默认自动与「附近取材制作 (nearby_crafting)」的 search_radius 保持一致
@@ -312,11 +302,6 @@ if ENABLE_ESC_CLOSE_CONTAINERS then
     EscCloseContainers.Init(ENV)
 end
 
--- 模块 7：冬季积雪显露道路（自然道路着色器 + 人工卵石路/哈姆雷特石板路视口池化拼图）
-if SnowVisibleRoads ~= nil then
-    SnowVisibleRoads.Init(ENV, SNOW_VISIBLE_ROADS)
-end
-
 -- 模块 8：用锤子锤拆建筑/家具不亏损材料（玩家锤拆 100% 返还配方材料）
 if ENABLE_HAMMER_FULL_REFUND then
     local HammerFullRefund = GLOBAL.require("hammer_full_refund")
@@ -369,6 +354,15 @@ end
 if BEEFALO_ROAD_SPEED and BEEFALO_ROAD_SPEED > 1.0 then
     local BeefaloRoadSpeed = GLOBAL.require("beefalo_road_speed")
     BeefaloRoadSpeed.Init(ENV, BEEFALO_ROAD_SPEED)
+end
+
+-- 模块 21：保鲜背包优先收纳易腐物品与食物（兼容全 DLC 保鲜类背包、独立背包槽与一键拾取）
+if FRIDGE_PACK_PRIORITY == "all_perishable"
+    or FRIDGE_PACK_PRIORITY == "no_critters"
+    or FRIDGE_PACK_PRIORITY == "perishable_and_food"
+then
+    local FridgePackPriority = GLOBAL.require("fridge_pack_priority")
+    FridgePackPriority.Init(ENV, FRIDGE_PACK_PRIORITY)
 end
 
 -- 模块 11：自定义快捷键一键拾取周围物品（优先级完全同步「背包右键整理」）
