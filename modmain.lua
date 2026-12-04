@@ -157,7 +157,9 @@ end
 local SnowVisibleRoads = nil
 if SNOW_VISIBLE_ROADS ~= "off" then
     SnowVisibleRoads = GLOBAL.require("snow_visible_roads")
-    for _, asset in ipairs(SnowVisibleRoads.GetRequiredAssets(Asset, SNOW_VISIBLE_ROADS)) do
+    local ground_tbl = GLOBAL.rawget(GLOBAL, "GROUND")
+    local has_cobbleroad = type(ground_tbl) == "table" and GLOBAL.rawget(ground_tbl, "COBBLEROAD") ~= nil
+    for _, asset in ipairs(SnowVisibleRoads.GetRequiredAssets(Asset, SNOW_VISIBLE_ROADS, has_cobbleroad)) do
         table.insert(Assets, asset)
     end
 end

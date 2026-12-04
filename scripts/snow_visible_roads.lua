@@ -2,7 +2,7 @@
 -- 模块 7：冬季积雪显露道路 (Snow Visible Roads)
 -- 适用范围：本体 / 巨人国 / 海难 / 哈姆雷特（API Version 6）
 --
--- 设计原理（全 DLC 加速道路全覆盖、100% 稳定防崩、零存档侵入）：
+-- 设计原理（全 DLC 加速道路全覆盖、100% 实心无阴影感、零崩溃隐患、零存档侵入）：
 --   1. 自然生成道路（RoadManager：蜿蜒泥土小径 & 猪王村自然卵石大道）：
 --      在 LoadAssets -> ModManager:RegisterPrefabs 阶段（早于 DoInitGame）挂载
 --      RoadManager 原型方法 SetStripEffect，将原版 "shaders/road.ksh" 替换为经过
@@ -11,14 +11,16 @@
 --      纯 GPU 着色器执行，0.000ms CPU 开销。
 --   2. 人工铺设加速道路地皮（GROUND.ROAD 卵石路 & 哈姆雷特 GROUND.COBBLEROAD 石板路）：
 --      因单机版 C++ MapComponent 硬编码加载 "shaders/ground_overlay.ksh" 且不查询
---      OnAssetPathResolve，不能安全劫持全局地皮着色器；本模块采用「视口池化地面图层」：
+--      OnAssetPathResolve，不能安全劫持全局地皮着色器；本模块采用「原版 48 态外延实心
+--      视口对象池」：
 --      - 无雪期（春/夏/秋、洞穴、火山、海难、哈姆雷特无雪态，snow <= 0.01）：完全休眠，
 --        0 实体、0 定时器、0 开销，巨人国春季泥水光泽 100% 原版保留。
---      - 冬季积雪期：监听 snowcoverchange、seasonChange 与 Map:SetTile，仅在镜头视野内复用
---        轻量不存盘 FX 实体池（LAYER_BACKGROUND, SortOrder = 1，同原版 penguin_ice 位于积雪之上、
---        木桥/石桥(2)与池塘/农田/雪球机范围圈(3)及建筑/角色与阴影之下），使用提取自原版
---        cobblestone.tex / stoneroad.tex 的 1:1 4 邻接 16 态无缝拼图，随雪深平滑淡入
---        （薄霜透底 / 无雪高对比），草叉挖铺实时生效。
+--      - 冬季积雪期：监听 snowcoverchange、seasonChange、enterinterior/exitinterior 与
+--        Map:SetTile，仅在镜头视野内复刻原版 MapComponent 的完整 48 态瓦片拓扑（含铺设格
+--        #01 与外延至相邻地皮的 #02~#48 手绘粗黑墨边与内凹拐角），100% 实心不透明渲染
+--        （alpha = 1.0，彻底消除半透明阴影感、雪斑透底与相邻格重叠黑缝），通过图集 1.18x
+--        预增益 + 严格 [0, 1] 范围内的 SetMultColour/SetAddColour 随雪深平滑微调冷霜色调
+--        （snow=0 瞬间 1:1 匹配原版裸露石路，起雪/融雪零跳变），草叉挖铺当帧实时刷新。
 -- ============================================================================
 
 local SnowVisibleRoads = {}
@@ -38,36 +40,34 @@ local TURF_MODE_BY_CONFIG = {
     natural_clear = "clear",
 }
 
-local OVERLAY_ANIM_ZIP = "anim/qol_road_turf_overlay.zip"
-local OVERLAY_BANK = "qol_road_turf_overlay"
-local OVERLAY_BUILD = "qol_road_turf_overlay"
+local COBBLE_ANIM_ZIP = "anim/qol_road_turf_overlay.zip"
+local COBBLE_BANK = "qol_road_turf_overlay"
+local COBBLE_BUILD = "qol_road_turf_overlay"
+
+local STONEROAD_ANIM_ZIP = "anim/qol_stoneroad_turf_overlay.zip"
+local STONEROAD_BANK = "qol_stoneroad_turf_overlay"
+local STONEROAD_BUILD = "qol_stoneroad_turf_overlay"
 
 local STATE_KEY = "_qol_snow_road_state"
 local TILE_STEP = 4.0
 local SCAN_RADIUS_TILES = 9       -- 19x19 格（76x76 单位），完整覆盖最远视距屏幕四角
+local GRID_MARGIN = SCAN_RADIUS_TILES + 1
+local GRID_SPAN = GRID_MARGIN * 2 + 1  -- 21x21 单次读取缓存网格（供 19x19 全部 8 邻接查表）
 local TRACKER_INTERVAL = 0.15     -- 仅在冬季有雪时运行的轻量坐标比对间隔
 local SNOW_ACTIVE_EPS = 0.01      -- 低于此雪深视为无雪，彻底休眠释放实体
-local MAX_FREE_POOL = 96          -- 空闲对象池上限，离开大型基地后自动回收多余实体
+local MAX_FREE_POOL = 160         -- 空闲对象池上限，兼容大型卵石基地广场与外延描边瓦片
 
--- 4 邻接位掩码（E=+X=1, N=-Z=2, W=-X=4, S=+Z=8）→ (基础形状后缀, 逆时针旋转角度)
-local MASK_TO_SHAPE = {
-    [0]  = { "iso",      0   },
-    [1]  = { "end",      0   },
-    [2]  = { "end",      90  },
-    [4]  = { "end",      180 },
-    [8]  = { "end",      270 },
-    [5]  = { "straight", 0   },
-    [10] = { "straight", 90  },
-    [3]  = { "corner",   0   },
-    [6]  = { "corner",   90  },
-    [12] = { "corner",   180 },
-    [9]  = { "corner",   270 },
-    [11] = { "t",        0   },
-    [7]  = { "t",        90  },
-    [14] = { "t",        180 },
-    [13] = { "t",        270 },
-    [15] = { "full",     0   },
-}
+-- 图集烘焙了 1.18x 预增益（仅提亮非墨线石面，保护暗色黑描边不发灰），
+-- 使运行时 SetMultColour / SetAddColour 全部严格保持在 [0.0, 1.0] 安全区间内。
+local BASE_NEUTRAL_MULT = 1.0 / 1.18
+
+-- 预生成原版 48 态动画名查表（#17 为空无覆盖），避免扫描循环内产生字符串分配
+local TILE_INDEX_TO_ANIM = {}
+for i = 1, 48 do
+    if i ~= 17 then
+        TILE_INDEX_TO_ANIM[i] = (i < 10) and ("t0" .. i) or ("t" .. i)
+    end
+end
 
 local function GetSharedState(GLOBAL)
     -- 严格使用 rawget / rawset 读写 _G，防止触发 data/scripts/strict.lua 未声明全局变量报错
@@ -79,14 +79,108 @@ local function GetSharedState(GLOBAL)
     return state
 end
 
-function SnowVisibleRoads.GetRequiredAssets(Asset, mode)
+local STONEROAD_ASSET_REGISTERED = false
+
+function SnowVisibleRoads.GetRequiredAssets(Asset, mode, has_cobbleroad)
     local list = {}
     local road_shader = ROAD_SHADER_BY_MODE[mode]
     if road_shader ~= nil then
         table.insert(list, Asset("SHADER", road_shader))
-        table.insert(list, Asset("ANIM", OVERLAY_ANIM_ZIP))
+        table.insert(list, Asset("ANIM", COBBLE_ANIM_ZIP))
+        if has_cobbleroad then
+            table.insert(list, Asset("ANIM", STONEROAD_ANIM_ZIP))
+            STONEROAD_ASSET_REGISTERED = true
+        end
     end
     return list
+end
+
+-- 原版 48 态外延拓扑映射（严格对应 cobblestone.xml / stoneroad.xml #02~#48）：
+-- 坐标映射已对齐 ANIM_ORIENTATION.OnGround (rotation = 0)：
+--   L = tx-1 (-X / PNG 左), T = ty-1 (-Z / PNG 上), R = tx+1 (+X / PNG 右), B = ty+1 (+Z / PNG 下)
+local function ComputeOverhangTileIndex(l, t, r, b, tl, tr, br, bl)
+    local e = (l and 1 or 0) + (t and 2 or 0) + (r and 4 or 0) + (b and 8 or 0)
+    if e == 0 then
+        local c = (tl and 1 or 0) + (tr and 2 or 0) + (br and 4 or 0) + (bl and 8 or 0)
+        if c == 0 then
+            return nil
+        end
+        return 17 + c
+    elseif e == 1 then -- 仅左邻 (L)
+        if tr and br then
+            return 40
+        elseif tr then
+            return 36
+        elseif br then
+            return 44
+        end
+        return 2
+    elseif e == 2 then -- 仅上邻 (T)
+        if bl and br then
+            return 37
+        elseif br then
+            return 33
+        elseif bl then
+            return 41
+        end
+        return 3
+    elseif e == 4 then -- 仅右邻 (R)
+        if tl and bl then
+            return 38
+        elseif bl then
+            return 34
+        elseif tl then
+            return 42
+        end
+        return 5
+    elseif e == 8 then -- 仅下邻 (B)
+        if tl and tr then
+            return 39
+        elseif tl then
+            return 35
+        elseif tr then
+            return 43
+        end
+        return 9
+    elseif e == 3 then -- 左 + 上 (LT)
+        return br and 45 or 4
+    elseif e == 6 then -- 上 + 右 (TR)
+        return bl and 46 or 7
+    elseif e == 9 then -- 左 + 下 (LB)
+        return tr and 47 or 10
+    elseif e == 12 then -- 右 + 下 (RB)
+        return tl and 48 or 13
+    end
+    return e + 1
+end
+
+local function ComputeVisualTint(snow_pct, active_mode)
+    -- 原版 Map:SetOverlayLerp(ground_snow_level * 3) 在 snow ≈ 0.35~0.40 达到满雪，
+    -- 随雪深按 snow * 2.5 平滑过渡冷霜色调；全程保持 alpha = 1.0（100% 实心不透明），
+    -- 彻底消除半透明阴影感、雪斑透底与相邻格重叠黑缝。
+    local cover = snow_pct * 2.5
+    if cover > 1.0 then
+        cover = 1.0
+    elseif cover < 0.0 then
+        cover = 0.0
+    end
+
+    if active_mode == "clear" then
+        -- 完全无雪：100% 实心原版卵石路（零泛白，满雪时轻微提亮至 1.086x 对齐图二自然卵石路清晰度）
+        local mr = BASE_NEUTRAL_MULT + (0.92 - BASE_NEUTRAL_MULT) * cover
+        local mg = mr
+        local mb = BASE_NEUTRAL_MULT + (0.94 - BASE_NEUTRAL_MULT) * cover
+        return cover, mr, mg, mb, 1.0, 0.0, 0.0, 0.0, 1.0
+    else
+        -- 清晰薄霜（方案 A）：100% 实心原版石路 + 随雪深平滑爬坡的冷白微霜（纯黑描边不发灰，起雪/融雪零跳变）
+        local mr = BASE_NEUTRAL_MULT + (0.94 - BASE_NEUTRAL_MULT) * cover
+        local mg = BASE_NEUTRAL_MULT + (0.96 - BASE_NEUTRAL_MULT) * cover
+        local mb = BASE_NEUTRAL_MULT + (1.00 - BASE_NEUTRAL_MULT) * cover
+        local ar = 0.040 * cover
+        local ag = 0.050 * cover
+        local ab = 0.066 * cover
+        return cover, mr, mg, mb, 1.0, ar, ag, ab, 1.0
+    end
 end
 
 function SnowVisibleRoads.Init(env, mode)
@@ -160,28 +254,10 @@ function SnowVisibleRoads.Init(env, mode)
     end
 
     -- ========================================================================
-    -- 部分 2：人工铺设加速道路地皮视口池化显形（GROUND.ROAD & GROUND.COBBLEROAD）
+    -- 部分 2：人工铺设加速道路地皮 48 态实心显形（GROUND.ROAD & GROUND.COBBLEROAD）
     -- ========================================================================
     if turf_mode == nil or env.AddSimPostInit == nil then
         return
-    end
-
-    local function ComputeVisualTint(snow_pct, active_mode)
-        -- 原版 Map:SetOverlayLerp(ground_snow_level * 3) 在 snow ≈ 0.35~0.4 时已接近纯白满雪，
-        -- 因此按 snow * 2.5 平滑爬坡，与地面实际积雪观感保持同步过渡。
-        local cover = snow_pct * 2.5
-        if cover > 1.0 then
-            cover = 1.0
-        elseif cover < 0.0 then
-            cover = 0.0
-        end
-
-        if active_mode == "clear" then
-            return 1.0, 1.0, 1.0, cover * 0.96
-        else
-            -- frost（清晰薄霜）：满雪时以 0.72 不透明度叠加真实石路，自然透出底层约 28% 不均匀白雪斑块
-            return 0.95, 0.97, 1.0, cover * 0.72
-        end
     end
 
     local function SetupTurfOverlayController()
@@ -202,18 +278,68 @@ function SnowVisibleRoads.Init(env, mode)
         end
 
         local road_tile_id = rawget(ground_tbl, "ROAD")
-        local cobbleroad_tile_id = rawget(ground_tbl, "COBBLEROAD")
+        local cobbleroad_tile_id = STONEROAD_ASSET_REGISTERED and rawget(ground_tbl, "COBBLEROAD") or nil
         if road_tile_id == nil and cobbleroad_tile_id == nil then
             return
         end
 
-        -- 映射加速道路地皮 ID -> 动画前缀（全 DLC 仅 GROUND.ROAD 与哈姆雷特 GROUND.COBBLEROAD 提供加速）
-        local tile_prefix_by_id = {}
-        if road_tile_id ~= nil then
-            tile_prefix_by_id[road_tile_id] = "cobble"
+        local underground_id = rawget(ground_tbl, "UNDERGROUND") or 128
+        local impassable_id = rawget(ground_tbl, "IMPASSABLE")
+
+        -- 从当前 DLC 的 worldtiledefs 读取原生渲染优先级（索引越小越靠顶层绘制，优先外延覆盖下层地皮）
+        local tile_priority = {}
+        local ok_defs, tiledefs = pcall(GLOBAL.require, "worldtiledefs")
+        if ok_defs and type(tiledefs) == "table" and type(tiledefs.ground) == "table" then
+            for idx, entry in ipairs(tiledefs.ground) do
+                if type(entry) == "table" and type(entry[1]) == "number" then
+                    tile_priority[entry[1]] = idx
+                end
+            end
         end
-        if cobbleroad_tile_id ~= nil then
-            tile_prefix_by_id[cobbleroad_tile_id] = "stone"
+
+        local road_prio = road_tile_id ~= nil and tile_priority[road_tile_id] or 1
+
+        -- 阻止石板路外延到沙滩/室内/水域/红树林等不可外延地皮
+        local stoneroad_no_overhang = {}
+        local stoneroad_blocked_names = {
+            "ROAD", "COBBLEROAD", "INTERIOR", "BEACH", "IMPASSABLE",
+            "MANGROVE", "MANGROVE_SHORE", "LILYPOND",
+            "OCEAN_SHORE", "OCEAN_SHALLOW", "OCEAN_CORAL", "OCEAN_CORAL_SHORE",
+            "OCEAN_MEDIUM", "OCEAN_DEEP", "OCEAN_SHIPGRAVEYARD",
+        }
+        for _, gname in ipairs(stoneroad_blocked_names) do
+            local gid = rawget(ground_tbl, gname)
+            if gid ~= nil then
+                stoneroad_no_overhang[gid] = true
+            end
+        end
+
+        local function CanRoadOverhangOnto(target_tile)
+            if target_tile == nil or target_tile == road_tile_id then
+                return false
+            end
+            if target_tile >= underground_id then
+                return false
+            end
+            local tp = tile_priority[target_tile]
+            if tp ~= nil and tp < road_prio then
+                -- 海难/哈姆雷特中 BEACH / INTERIOR / MANGROVE 优先级高于 ROAD，不反向压盖
+                return false
+            end
+            return true
+        end
+
+        local function CanStoneRoadOverhangOnto(target_tile)
+            if target_tile == nil or target_tile >= underground_id then
+                return false
+            end
+            if stoneroad_no_overhang[target_tile] then
+                return false
+            end
+            if impassable_id ~= nil and target_tile == impassable_id then
+                return false
+            end
+            return true
         end
 
         local create_entity = rawget(GLOBAL, "CreateEntity")
@@ -228,9 +354,10 @@ function SnowVisibleRoads.Init(env, mode)
         local ctrl = {
             active = {},          -- [tile_key] = ent
             free_pool = {},       -- 空闲可复用实体数组
+            grid = {},            -- 复用的 21x21 瓦片 ID 缓存数组，零 GC 抖动
             last_tx = nil,
             last_ty = nil,
-            last_alpha = -1,
+            last_cover = -1,
             dirty = true,
             tracker_task = nil,
             pending_refresh = nil,
@@ -283,13 +410,29 @@ function SnowVisibleRoads.Init(env, mode)
             return nil, nil
         end
 
-        local function AcquireEntity()
+        local function ApplyEntityKind(ent, kind)
+            if ent._qol_kind == kind then
+                return
+            end
+            if kind == "stone" then
+                ent.AnimState:SetBank(STONEROAD_BANK)
+                ent.AnimState:SetBuild(STONEROAD_BUILD)
+            else
+                ent.AnimState:SetBank(COBBLE_BANK)
+                ent.AnimState:SetBuild(COBBLE_BUILD)
+            end
+            ent._qol_kind = kind
+            ent._qol_anim = nil
+        end
+
+        local function AcquireEntity(kind)
             local n = #ctrl.free_pool
             while n > 0 do
                 local ent = ctrl.free_pool[n]
                 ctrl.free_pool[n] = nil
                 n = n - 1
                 if ent ~= nil and ent:IsValid() then
+                    ApplyEntityKind(ent, kind)
                     ent:Show()
                     return ent
                 end
@@ -300,13 +443,21 @@ function SnowVisibleRoads.Init(env, mode)
             ent.entity:AddTransform()
             ent.entity:AddAnimState()
 
-            ent.AnimState:SetBank(OVERLAY_BANK)
-            ent.AnimState:SetBuild(OVERLAY_BUILD)
+            if kind == "stone" then
+                ent.AnimState:SetBank(STONEROAD_BANK)
+                ent.AnimState:SetBuild(STONEROAD_BUILD)
+                ent._qol_kind = "stone"
+            else
+                ent.AnimState:SetBank(COBBLE_BANK)
+                ent.AnimState:SetBuild(COBBLE_BUILD)
+                ent._qol_kind = "cobble"
+            end
             ent.AnimState:SetOrientation(on_ground_orient)
             ent.AnimState:SetLayer(layer_bg)
             -- 单机版无 LAYER_GROUND：MapComponent 地形与积雪位于 LAYER_BACKGROUND 的 SortOrder 0 之上、1 之下；
             -- 设为 1（同原版冬季 penguin_ice）即可显露于积雪之上，同时严格低于木桥(2)、农田/池塘/范围圈(3)。
             ent.AnimState:SetSortOrder(1)
+            ent.Transform:SetRotation(0)
 
             ent:AddTag("FX")
             ent:AddTag("NOCLICK")
@@ -322,7 +473,6 @@ function SnowVisibleRoads.Init(env, mode)
             if #ctrl.free_pool < MAX_FREE_POOL then
                 ent:Hide()
                 ent._qol_anim = nil
-                ent._qol_rot = nil
                 table.insert(ctrl.free_pool, ent)
             else
                 ent:Remove()
@@ -336,7 +486,7 @@ function SnowVisibleRoads.Init(env, mode)
             end
             ctrl.last_tx = nil
             ctrl.last_ty = nil
-            ctrl.last_alpha = -1
+            ctrl.last_cover = -1
         end
 
         local function DestroyController()
@@ -389,13 +539,7 @@ function SnowVisibleRoads.Init(env, mode)
                 return
             end
 
-            local r, g, b, alpha = ComputeVisualTint(snow_pct, state.turf_mode or "frost")
-            if alpha <= 0.005 then
-                if next(ctrl.active) ~= nil then
-                    ClearAllActive()
-                end
-                return
-            end
+            local cover, mr, mg, mb, ma, ar, ag, ab, aa = ComputeVisualTint(snow_pct, state.turf_mode or "frost")
 
             local ref_x, ref_z = GetViewportReferenceXZ()
             if ref_x == nil then
@@ -409,16 +553,17 @@ function SnowVisibleRoads.Init(env, mode)
             end
 
             local need_scan = force_scan or ctrl.dirty or (tx0 ~= ctrl.last_tx) or (ty0 ~= ctrl.last_ty)
-            local alpha_changed = math.abs(alpha - ctrl.last_alpha) > 0.015
+            local tint_changed = math.abs(cover - ctrl.last_cover) > 0.015
 
             if not need_scan then
-                if alpha_changed then
+                if tint_changed then
                     for _, ent in pairs(ctrl.active) do
                         if ent ~= nil and ent:IsValid() then
-                            ent.AnimState:SetMultColour(r, g, b, alpha)
+                            ent.AnimState:SetMultColour(mr, mg, mb, ma)
+                            ent.AnimState:SetAddColour(ar, ag, ab, aa)
                         end
                     end
-                    ctrl.last_alpha = alpha
+                    ctrl.last_cover = cover
                 end
                 return
             end
@@ -433,65 +578,129 @@ function SnowVisibleRoads.Init(env, mode)
                 return
             end
 
-            local min_dx = -SCAN_RADIUS_TILES
-            local max_dx = SCAN_RADIUS_TILES
-            local min_dy = -SCAN_RADIUS_TILES
-            local max_dy = SCAN_RADIUS_TILES
+            -- 阶段 1：单次读取 21x21 瓦片至复用扁平数组（每个坐标仅 1 次 C++ GetTile），并快速短路无路区域
+            local grid = ctrl.grid
+            local has_road = false
+            local has_stone = false
+            local idx = 0
+            for gy = -GRID_MARGIN, GRID_MARGIN do
+                local ty = ty0 + gy
+                local row_ok = (ty >= 0 and ty < map_h)
+                for gx = -GRID_MARGIN, GRID_MARGIN do
+                    idx = idx + 1
+                    local tile = nil
+                    if row_ok then
+                        local tx = tx0 + gx
+                        if tx >= 0 and tx < map_w then
+                            tile = map:GetTile(tx, ty)
+                            if tile == road_tile_id then
+                                has_road = true
+                            elseif cobbleroad_tile_id ~= nil and tile == cobbleroad_tile_id then
+                                has_stone = true
+                            end
+                        end
+                    end
+                    grid[idx] = tile
+                end
+            end
 
+            if not has_road and not has_stone then
+                if next(ctrl.active) ~= nil then
+                    ClearAllActive()
+                end
+                ctrl.last_tx = tx0
+                ctrl.last_ty = ty0
+                ctrl.last_cover = cover
+                ctrl.dirty = false
+                return
+            end
+
+            -- 阶段 2：在 19x19 可视网格内通过纯 Lua 数组查表匹配原版 48 态瓦片（核心 #01 + 外延描边 #02~#48）
             local keep = {}
+            local span = GRID_SPAN
+            local center_offset = GRID_MARGIN
 
-            for dy = min_dy, max_dy do
+            for dy = -SCAN_RADIUS_TILES, SCAN_RADIUS_TILES do
                 local ty = ty0 + dy
                 if ty >= 0 and ty < map_h then
                     local wz = cz0 + dy * tile_scale
-                    for dx = min_dx, max_dx do
+                    local row_base = (dy + center_offset) * span + center_offset + 1
+                    for dx = -SCAN_RADIUS_TILES, SCAN_RADIUS_TILES do
                         local tx = tx0 + dx
                         if tx >= 0 and tx < map_w then
-                            local tile = map:GetTile(tx, ty)
-                            local prefix = tile ~= nil and tile_prefix_by_id[tile] or nil
-                            if prefix ~= nil then
-                                -- 计算 4 邻接位掩码（E=+X=1, N=-Z=2, W=-X=4, S=+Z=8）
-                                local mask = 0
-                                if tx + 1 < map_w and map:GetTile(tx + 1, ty) == tile then
-                                    mask = mask + 1
-                                end
-                                if ty - 1 >= 0 and map:GetTile(tx, ty - 1) == tile then
-                                    mask = mask + 2
-                                end
-                                if tx - 1 >= 0 and map:GetTile(tx - 1, ty) == tile then
-                                    mask = mask + 4
-                                end
-                                if ty + 1 < map_h and map:GetTile(tx, ty + 1) == tile then
-                                    mask = mask + 8
-                                end
+                            local gidx = row_base + dx
+                            local tile = grid[gidx]
+                            local kind = nil
+                            local tile_shape = nil
 
-                                local shape_info = MASK_TO_SHAPE[mask]
-                                local anim_name = prefix .. "_" .. shape_info[1]
-                                local rot_deg = shape_info[2]
-                                local key = ty * 65536 + tx
-
-                                keep[key] = true
-                                local ent = ctrl.active[key]
-                                if ent == nil or not ent:IsValid() then
-                                    ent = AcquireEntity()
-                                    ctrl.active[key] = ent
-                                    ent.Transform:SetPosition(cx0 + dx * tile_scale, 0, wz)
-                                    ent.Transform:SetRotation(rot_deg)
-                                    ent.AnimState:PlayAnimation(anim_name, false)
-                                    ent.AnimState:SetMultColour(r, g, b, alpha)
-                                    ent._qol_anim = anim_name
-                                    ent._qol_rot = rot_deg
-                                else
-                                    if ent._qol_rot ~= rot_deg then
-                                        ent.Transform:SetRotation(rot_deg)
-                                        ent._qol_rot = rot_deg
+                            if has_road and tile == road_tile_id then
+                                kind = "cobble"
+                                tile_shape = 1
+                            elseif has_stone and tile == cobbleroad_tile_id then
+                                kind = "stone"
+                                tile_shape = 1
+                            else
+                                if has_road and CanRoadOverhangOnto(tile) then
+                                    local l  = (grid[gidx - 1] == road_tile_id)
+                                    local t  = (grid[gidx - span] == road_tile_id)
+                                    local r  = (grid[gidx + 1] == road_tile_id)
+                                    local b  = (grid[gidx + span] == road_tile_id)
+                                    local tl = (grid[gidx - span - 1] == road_tile_id)
+                                    local tr = (grid[gidx - span + 1] == road_tile_id)
+                                    local br = (grid[gidx + span + 1] == road_tile_id)
+                                    local bl = (grid[gidx + span - 1] == road_tile_id)
+                                    if l or t or r or b or tl or tr or br or bl then
+                                        tile_shape = ComputeOverhangTileIndex(l, t, r, b, tl, tr, br, bl)
+                                        if tile_shape ~= nil then
+                                            kind = "cobble"
+                                        end
                                     end
-                                    if ent._qol_anim ~= anim_name then
+                                end
+
+                                if kind == nil and has_stone and CanStoneRoadOverhangOnto(tile) then
+                                    local l  = (grid[gidx - 1] == cobbleroad_tile_id)
+                                    local t  = (grid[gidx - span] == cobbleroad_tile_id)
+                                    local r  = (grid[gidx + 1] == cobbleroad_tile_id)
+                                    local b  = (grid[gidx + span] == cobbleroad_tile_id)
+                                    local tl = (grid[gidx - span - 1] == cobbleroad_tile_id)
+                                    local tr = (grid[gidx - span + 1] == cobbleroad_tile_id)
+                                    local br = (grid[gidx + span + 1] == cobbleroad_tile_id)
+                                    local bl = (grid[gidx + span - 1] == cobbleroad_tile_id)
+                                    if l or t or r or b or tl or tr or br or bl then
+                                        tile_shape = ComputeOverhangTileIndex(l, t, r, b, tl, tr, br, bl)
+                                        if tile_shape ~= nil then
+                                            kind = "stone"
+                                        end
+                                    end
+                                end
+                            end
+
+                            if kind ~= nil and tile_shape ~= nil then
+                                local anim_name = TILE_INDEX_TO_ANIM[tile_shape]
+                                if anim_name ~= nil then
+                                    local key = ty * 65536 + tx
+                                    keep[key] = true
+                                    local ent = ctrl.active[key]
+                                    if ent == nil or not ent:IsValid() then
+                                        ent = AcquireEntity(kind)
+                                        ctrl.active[key] = ent
+                                        ent.Transform:SetPosition(cx0 + dx * tile_scale, 0, wz)
                                         ent.AnimState:PlayAnimation(anim_name, false)
+                                        ent.AnimState:SetMultColour(mr, mg, mb, ma)
+                                        ent.AnimState:SetAddColour(ar, ag, ab, aa)
                                         ent._qol_anim = anim_name
-                                    end
-                                    if alpha_changed or force_scan then
-                                        ent.AnimState:SetMultColour(r, g, b, alpha)
+                                    else
+                                        if ent._qol_kind ~= kind then
+                                            ApplyEntityKind(ent, kind)
+                                        end
+                                        if ent._qol_anim ~= anim_name then
+                                            ent.AnimState:PlayAnimation(anim_name, false)
+                                            ent._qol_anim = anim_name
+                                        end
+                                        if tint_changed or force_scan then
+                                            ent.AnimState:SetMultColour(mr, mg, mb, ma)
+                                            ent.AnimState:SetAddColour(ar, ag, ab, aa)
+                                        end
                                     end
                                 end
                             end
@@ -510,7 +719,7 @@ function SnowVisibleRoads.Init(env, mode)
 
             ctrl.last_tx = tx0
             ctrl.last_ty = ty0
-            ctrl.last_alpha = alpha
+            ctrl.last_cover = cover
             ctrl.dirty = false
         end
 
