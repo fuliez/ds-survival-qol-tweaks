@@ -129,11 +129,6 @@ if ROCKY_LEASH_MODE == nil then
     ROCKY_LEASH_MODE = "smart"
 end
 
-local BEEFALO_ROAD_SPEED = GetModConfigData("beefalo_road_speed")
-if type(BEEFALO_ROAD_SPEED) ~= "number" then
-    BEEFALO_ROAD_SPEED = 1.3
-end
-
 local FRIDGE_PACK_PRIORITY = GetModConfigData("fridge_pack_priority")
 if FRIDGE_PACK_PRIORITY == nil then
     FRIDGE_PACK_PRIORITY = "all_perishable"
@@ -348,12 +343,6 @@ end
 if ROCKY_LEASH_MODE == "smart" or ROCKY_LEASH_MODE == "surface_disable" or ROCKY_LEASH_MODE == "disable" then
     local RockyLeashTweaks = GLOBAL.require("rocky_leash_tweaks")
     RockyLeashTweaks.Init(ENV, ROCKY_LEASH_MODE)
-end
-
--- 模块 20：骑牛享受道路加速（全 DLC 加速路面与自制桥梁同步生效，不影响未骑乘野牛）
-if BEEFALO_ROAD_SPEED and BEEFALO_ROAD_SPEED > 1.0 then
-    local BeefaloRoadSpeed = GLOBAL.require("beefalo_road_speed")
-    BeefaloRoadSpeed.Init(ENV, BEEFALO_ROAD_SPEED)
 end
 
 -- 模块 21：保鲜背包优先收纳易腐物品与食物（兼容全 DLC 保鲜类背包、独立背包槽与一键拾取）
