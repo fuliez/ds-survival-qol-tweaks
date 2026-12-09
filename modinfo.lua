@@ -1,7 +1,7 @@
 name = "生存体验优化"
-description = "针对《饥荒：单机版》十九项高频痛点的轻量零损耗优化（各项均可在配置页独立开关）：\n\n• 精炼堆叠对齐 / 独立背包槽与护符槽\n• 保鲜背包优先收纳食物与易腐物\n• 迷雾揭开倍率 / 大地图小旗子标点\n• Boss 地图穿雾定位与顶部战斗血条\n• 储物与切斯特远程开箱 / ESC 先关容器\n• 锤拆建筑全额返材 / 雪球机显范围且不灭火坑\n• 批量制作烤食加速 / 制作栏提示音跳动开关\n• 远古科技蓝图解锁 / 可修复装备归零保留\n• 雇佣石虾防围墙闪现越狱\n• 快捷键优先级一键拾取 / 一键视角回正\n\n全 DLC 兼容（本体/巨人国/海难/哈姆雷特），详尽说明见 README.md。"
+description = "针对《饥荒：单机版》二十项高频痛点的轻量零损耗优化（各项均可在配置页独立开关）：\n\n• 精炼堆叠对齐 / 高脚鸟蛋叠放 / 独立背包护符槽\n• 保鲜背包优先收纳食物与易腐物\n• 迷雾揭开倍率 / 大地图小旗子标点\n• Boss 地图穿雾定位与顶部战斗血条\n• 储物与切斯特远程开箱 / ESC 先关容器\n• 锤拆建筑全额返材 / 雪球机显范围且不灭火坑\n• 批量制作烤食加速 / 制作栏提示音跳动开关\n• 远古科技蓝图解锁 / 可修复装备归零保留\n• 雇佣石虾防围墙闪现越狱\n• 快捷键优先级一键拾取 / 一键视角回正\n\n全 DLC 兼容（本体/巨人国/海难/哈姆雷特），详尽说明见 README.md。"
 author = "fuliez"
-version = "1.15.1"
+version = "1.16.0"
 forumthread = ""
 
 -- 饥荒单机版（含 WeGame / Steam 全 DLC）固定为 API Version 6
@@ -94,6 +94,16 @@ configuration_options =
             { description = "关闭(原版上限)", data = "off" },
         },
         default = "all",
+    },
+    {
+        name = "tallbirdegg_stack",
+        label = "高脚鸟蛋叠放",
+        options =
+        {
+            { description = "开启(上限40)", data = true },
+            { description = "关闭(原版)", data = false },
+        },
+        default = true,
     },
     {
         name = "backpack_slot",

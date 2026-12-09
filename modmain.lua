@@ -24,6 +24,11 @@ if REFINE_STACKS_MODE == nil then
     REFINE_STACKS_MODE = "all"
 end
 
+local ENABLE_TALLBIRDEGG_STACK = GetModConfigData("tallbirdegg_stack")
+if ENABLE_TALLBIRDEGG_STACK == nil then
+    ENABLE_TALLBIRDEGG_STACK = true
+end
+
 local ENABLE_BACKPACK_SLOT = GetModConfigData("backpack_slot")
 if ENABLE_BACKPACK_SLOT == nil then
     ENABLE_BACKPACK_SLOT = true
@@ -237,6 +242,12 @@ local ENV = {
 if REFINE_STACKS_MODE ~= "off" then
     local RefineStacks = GLOBAL.require("refine_stacks")
     RefineStacks.Init(ENV, REFINE_STACKS_MODE)
+end
+
+-- 模块 22：高脚鸟蛋叠放（生/煎高脚鸟蛋上限对齐普通鸡蛋 40，叠放态暂停孵化防误孵吞蛋）
+if ENABLE_TALLBIRDEGG_STACK then
+    local TallbirdEggStack = GLOBAL.require("tallbirdegg_stack")
+    TallbirdEggStack.Init(ENV)
 end
 
 -- 模块 2：独立背包装备槽（服装/防具与背包分离）
