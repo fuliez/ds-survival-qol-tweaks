@@ -13,6 +13,8 @@ Assets =
     Asset("IMAGE", "images/map_pins.tex"),
     Asset("ATLAS", "images/boss_map_icons.xml"),
     Asset("IMAGE", "images/boss_map_icons.tex"),
+    Asset("ATLAS", "images/eyebone_map_icons.xml"),
+    Asset("IMAGE", "images/eyebone_map_icons.tex"),
 }
 
 -- 注册大地图 8 色小旗子图集
@@ -52,6 +54,16 @@ if ENABLE_MAP_PINS == nil then
 end
 
 local MAP_PIN_LABELS = GetModConfigData("map_pin_labels") or "always"
+
+local EYEBONE_MAP_MODE = GetModConfigData("eyebone_map_mode")
+if EYEBONE_MAP_MODE == nil then
+    EYEBONE_MAP_MODE = "always"
+end
+
+-- 仅已探索区域模式需要把宠物箱召唤物徽章图集注册给引擎原生 MiniMap
+if EYEBONE_MAP_MODE == "explored" then
+    AddMinimapAtlas("images/eyebone_map_icons.xml")
+end
 
 local BOSS_MAP_MODE = GetModConfigData("boss_map_mode")
 if BOSS_MAP_MODE == nil then
@@ -266,6 +278,12 @@ end
 if MAP_REVEAL_MULT and MAP_REVEAL_MULT ~= 1.0 then
     local MapReveal = GLOBAL.require("map_reveal")
     MapReveal.Init(ENV, MAP_REVEAL_MULT)
+end
+
+-- 模块 23：切斯特眼骨与全 DLC 宠物箱召唤物地图位置显示（先于 map_pins 挂载，严格位于标点命名弹窗之下）
+if EYEBONE_MAP_MODE == "always" or EYEBONE_MAP_MODE == "explored" then
+    local EyeboneMapIcons = GLOBAL.require("eyebone_map_icons")
+    EyeboneMapIcons.Init(ENV, EYEBONE_MAP_MODE)
 end
 
 -- 模块 14：Boss 地图位置显示（先于 map_pins 挂载，确保浮层严格位于标点命名弹窗之下）

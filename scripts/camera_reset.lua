@@ -210,6 +210,9 @@ function CameraReset.Init(env, opts)
                         if scr._qol_boss_overlay ~= nil and scr._qol_boss_overlay.Refresh ~= nil then
                             scr._qol_boss_overlay:Refresh()
                         end
+                        if scr._qol_eyebone_overlay ~= nil and scr._qol_eyebone_overlay.Refresh ~= nil then
+                            scr._qol_eyebone_overlay:Refresh()
+                        end
                         return true
                     end
                 end
@@ -233,6 +236,9 @@ function CameraReset.Init(env, opts)
                         end
                         if scr._qol_boss_overlay ~= nil and scr._qol_boss_overlay.Refresh ~= nil then
                             scr._qol_boss_overlay:Refresh()
+                        end
+                        if scr._qol_eyebone_overlay ~= nil and scr._qol_eyebone_overlay.Refresh ~= nil then
+                            scr._qol_eyebone_overlay:Refresh()
                         end
                         return true
                     end

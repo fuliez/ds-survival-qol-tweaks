@@ -1,0 +1,16 @@
+<Atlas>
+    <Texture filename="eyebone_map_icons.tex" />
+    <Elements>
+        <Element name="qol_eyebone_normal.tex" u1="0.001953125" u2="0.248046875" v1="0.751953125" v2="0.998046875" />
+        <Element name="qol_eyebone_normal_closed.tex" u1="0.251953125" u2="0.498046875" v1="0.751953125" v2="0.998046875" />
+        <Element name="qol_eyebone_snow.tex" u1="0.501953125" u2="0.748046875" v1="0.751953125" v2="0.998046875" />
+        <Element name="qol_eyebone_snow_closed.tex" u1="0.751953125" u2="0.998046875" v1="0.751953125" v2="0.998046875" />
+        <Element name="qol_eyebone_shadow.tex" u1="0.001953125" u2="0.248046875" v1="0.501953125" v2="0.748046875" />
+        <Element name="qol_eyebone_shadow_closed.tex" u1="0.251953125" u2="0.498046875" v1="0.501953125" v2="0.748046875" />
+        <Element name="qol_packim_fishbone.tex" u1="0.501953125" u2="0.748046875" v1="0.501953125" v2="0.748046875" />
+        <Element name="qol_packim_fishbone_dead.tex" u1="0.751953125" u2="0.998046875" v1="0.501953125" v2="0.748046875" />
+        <Element name="qol_robin_stone.tex" u1="0.001953125" u2="0.248046875" v1="0.251953125" v2="0.498046875" />
+        <Element name="qol_robin_stone_closed.tex" u1="0.251953125" u2="0.498046875" v1="0.251953125" v2="0.498046875" />
+        <Element name="qol_robin_egg.tex" u1="0.501953125" u2="0.748046875" v1="0.251953125" v2="0.498046875" />
+    </Elements>
+</Atlas>
