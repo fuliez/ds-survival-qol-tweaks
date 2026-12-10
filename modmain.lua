@@ -151,6 +151,11 @@ if FRIDGE_PACK_PRIORITY == nil then
     FRIDGE_PACK_PRIORITY = "all_perishable"
 end
 
+local ADVENTURE_KEEP_CHARACTER = GetModConfigData("adventure_keep_character")
+if ADVENTURE_KEEP_CHARACTER == nil then
+    ADVENTURE_KEEP_CHARACTER = "ask"
+end
+
 local QUICK_PICKUP_KEY = GetModConfigData("quick_pickup_key")
 if type(QUICK_PICKUP_KEY) ~= "string" then
     QUICK_PICKUP_KEY = "V"
@@ -381,6 +386,12 @@ if FRIDGE_PACK_PRIORITY == "all_perishable"
 then
     local FridgePackPriority = GLOBAL.require("fridge_pack_priority")
     FridgePackPriority.Init(ENV, FRIDGE_PACK_PRIORITY)
+end
+
+-- 模块 24：冒险模式通关保留原人物（允许在通关结算时自由选择保留原人物或换为麦斯威尔/王座角色）
+if ADVENTURE_KEEP_CHARACTER == "ask" or ADVENTURE_KEEP_CHARACTER == "keep" then
+    local AdventureKeepCharacter = GLOBAL.require("adventure_keep_character")
+    AdventureKeepCharacter.Init(ENV, ADVENTURE_KEEP_CHARACTER)
 end
 
 -- 模块 11：自定义快捷键一键拾取周围物品（优先级完全同步「背包右键整理」）
