@@ -13,6 +13,13 @@ local INTERSEP = 28
 local BASE_TOTAL_W = 1480
 local BASE_BG_SCALE = 1.15
 
+-- 兼容工坊「状态显示 (Combined Status)」在哈姆雷特兼容海难下未适配 BoatBadge 的防遮挡高度：
+-- 原版 BoatBadge 无 bg/maxnum；状态显示在 HAM=true/SW=false 下跳过 BoatBadge 钩子，将 bg 留在 y=-40
+-- 且字号被 BoatBadge 重置为 40，导致 1.3x 缩放后被底部栏顶边 inventory_bg 截断下半截（纯海难 -27.5 亦轻微裁边）。
+-- 抬升至 -21.0 后，底框完整位于底部栏顶边（含整合背包与停泊查看船舱）上方且不遮挡船身图标。
+local BOAT_BADGE_BG_Y = -21.0
+local BOAT_BADGE_NUM_Y = -21.5
+
 local body_channel_slots = {}
 local body_visual_priority = "body"
 local equippable_postinit_registered = false
@@ -20,6 +27,7 @@ local equippable_hooked = false
 local unequip_all_postinit_registered = false
 local unequip_all_hooked = false
 local invbar_layout_hooked = false
+local boatbadge_hooked = false
 
 local function IsPlayerEntity(ent)
     return ent ~= nil and ent:IsValid() and ent:HasTag("player")
@@ -303,8 +311,81 @@ local function RepositionHamletSpecialSlots(inv, EQUIPSLOTS)
     end
 end
 
--- 统一安装 InventoryBar 底板宽自适应 + 海难船槽右移 + 哈姆雷特 special_slots 防遮挡（全局仅一次）
+local function AdjustCombinedStatusBoatBadge(badge, GLOBAL)
+    if badge == nil or badge.inst == nil or not badge.inst:IsValid() then
+        return
+    end
+    -- 仅在第三方「状态显示」Mod 为 BoatBadge 附加了底框 bg 与上限文本 maxnum 时生效
+    if badge.bg == nil or badge.num == nil or badge.maxnum == nil then
+        return
+    end
+    if type(badge.bg.GetPosition) ~= "function" or type(badge.bg.SetPosition) ~= "function" then
+        return
+    end
+
+    local bg_pos = badge.bg:GetPosition()
+    -- 跳过已置于徽章上方（如 RPG HUD 的 y=+35）或已处于安全高度的布局
+    if bg_pos == nil or bg_pos.y >= BOAT_BADGE_BG_Y then
+        return
+    end
+
+    badge.bg:SetPosition(bg_pos.x, BOAT_BADGE_BG_Y, bg_pos.z or 0)
+
+    local number_font = GLOBAL.rawget(GLOBAL, "NUMBERFONT")
+    if number_font ~= nil and type(badge.num.SetFont) == "function" then
+        badge.num:SetFont(number_font)
+    end
+    if type(badge.num.SetSize) == "function" then
+        badge.num:SetSize(28)
+    end
+    if type(badge.num.GetPosition) == "function" and type(badge.num.SetPosition) == "function" then
+        local num_pos = badge.num:GetPosition()
+        badge.num:SetPosition(
+            num_pos ~= nil and num_pos.x or 3.5,
+            BOAT_BADGE_NUM_Y,
+            num_pos ~= nil and num_pos.z or 0
+        )
+    end
+    if type(badge.num.SetScale) == "function" then
+        badge.num:SetScale(1, 0.78, 1)
+    end
+    if type(badge.num.MoveToFront) == "function" then
+        badge.num:MoveToFront()
+    end
+    if type(badge.num.Show) == "function" then
+        badge.num:Show()
+    end
+end
+
+-- 修复工坊「状态显示 (Combined Status)」在哈姆雷特兼容海难下跳过 BoatBadge 适配导致的船耐久遮挡与字号过大
+function EquipSlotCore.EnsureBoatBadgeVisibility(env)
+    if boatbadge_hooked then
+        return
+    end
+    boatbadge_hooked = true
+
+    local GLOBAL = env.GLOBAL
+    -- AddClassPostConstruct 会立即 require 目标模块，先用 pcall 探测避免纯本体/巨人国无 boatbadge.lua 报错
+    local ok = GLOBAL.pcall(GLOBAL.require, "widgets/boatbadge")
+    if not ok then
+        return
+    end
+
+    env.AddClassPostConstruct("widgets/boatbadge", function(self)
+        AdjustCombinedStatusBoatBadge(self, GLOBAL)
+        if self.inst ~= nil and type(self.inst.DoTaskInTime) == "function" then
+            -- 兼容任意 Mod 加载顺序：若状态显示的 BoatBadge 钩子晚于本模块执行，下一帧兜底校准
+            self.inst:DoTaskInTime(0, function()
+                AdjustCombinedStatusBoatBadge(self, GLOBAL)
+            end)
+        end
+    end)
+end
+
+-- 统一安装 InventoryBar 底板宽自适应 + 海难船槽对齐 + 哈姆雷特 special_slots 防遮挡（全局仅一次）
 function EquipSlotCore.EnsureInventoryBarLayout(env)
+    EquipSlotCore.EnsureBoatBadgeVisibility(env)
+
     if invbar_layout_hooked then
         return
     end
@@ -382,10 +463,19 @@ function EquipSlotCore.EnsureInventoryBarLayout(env)
                         end
                     end
 
-                    -- 兼容海难（SW）硬编码的 boatwidget X=700 位置（哈姆雷特有 boat_offset 且已按 total_w 动态计算）
-                    if inv.boatwidget ~= nil and inv.boatwidget.inst ~= nil and inv.boatwidget.inst:IsValid() and inv.boat_offset == nil then
+                    -- 兼容海难（DLC0002 硬编码 X=700）与哈姆雷特（DLC0003 近似比例 700*total_w/1480 在 5 槽时偏左 4.3px），
+                    -- 统一将船只状态栏精确对齐至最右侧装备槽中轴（全角色含薇勒与 3~5 槽通用），并保留 boat_offset。
+                    if inv.boatwidget ~= nil and inv.boatwidget.inst ~= nil and inv.boatwidget.inst:IsValid() then
+                        local rightmost_info = inv.equipslotinfo ~= nil and inv.equipslotinfo[#inv.equipslotinfo] or nil
+                        local rightmost_slot = rightmost_info ~= nil and inv.equip ~= nil and inv.equip[rightmost_info.slot] or nil
+                        local target_x = (rightmost_slot ~= nil and type(rightmost_slot.GetPosition) == "function" and rightmost_slot:GetPosition().x)
+                            or ((700 * total_w) / BASE_TOTAL_W)
+                        local boat_offset = type(inv.boat_offset) == "number" and inv.boat_offset or 0
                         local pos = inv.boatwidget:GetPosition()
-                        inv.boatwidget:SetPosition(GLOBAL.Vector3((700 * total_w) / BASE_TOTAL_W, pos.y, pos.z))
+                        inv.boatwidget:SetPosition(GLOBAL.Vector3(target_x + boat_offset, pos.y, pos.z))
+                        if inv.boatwidget.boatbadge ~= nil then
+                            AdjustCombinedStatusBoatBadge(inv.boatwidget.boatbadge, GLOBAL)
+                        end
                     end
 
                     -- 手柄提示文字微调防遮挡

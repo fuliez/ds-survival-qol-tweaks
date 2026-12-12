@@ -279,6 +279,9 @@ if ENABLE_AMULET_SLOT then
     AmuletSlot.Init(ENV, BODY_VISUAL_PRIORITY)
 end
 
+-- 海难船耐久度防遮挡兼容（即使关闭额外装备槽，仍修复工坊「状态显示」在哈姆雷特兼容海难下船耐久被装备栏顶边截断的问题）
+GLOBAL.require("equip_slot_core").EnsureBoatBadgeVisibility(ENV)
+
 -- 模块 3：地图迷雾开启范围匹配最远视距
 if MAP_REVEAL_MULT and MAP_REVEAL_MULT ~= 1.0 then
     local MapReveal = GLOBAL.require("map_reveal")
