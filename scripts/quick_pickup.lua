@@ -9,7 +9,11 @@
 --   2. 全 DLC 安全过滤边界：
 --      - 仅拾取无归属且可入包（canbepickedup & cangoincontainer）的地面掉落物；
 --      - 排除活体动物（含海难渡渡鸟 longpickup）、燃烧物、哈姆雷特商店/货架商品及未解除归属的猪镇公物、
---        已布置/已触发陷阱与地雷、点亮放置在地面的提灯等开启态机器、装有物品的地上容器、跨房间实体；
+--        已布置/已触发陷阱与地雷、已装填进陷阱中的诱饵（components.bait.trap）、点亮放置在地面的提灯等
+--        开启态机器、装有物品的地上容器、跨房间实体；
+--      - 护饵过滤（quick_pickup_bait_guard）：默认排除专职诱饵道具（芝士蛋糕 powcake、海难傻猴球
+--        monkeyball）及面积 <= 4 格的封闭小围墙/栅栏/树篱/沙袋格内诱饵（玩家位于围格之外时生效，基地
+--        大围墙、破损墙与打开的栅栏门不受影响），并支持 scripts/custom_pickup_blacklist.lua 自定义黑名单；
 --      - 陆地状态下不跨水吸取漂浮物（跨水木桥桥面物品因返回 WOODFLOOR 可正常拾取）。
 --   3. 零溢出安全入包（绝不污染鼠标光标 activeitem，绝不强行顶替身上背包）：
 --      - 逐件计算主物品栏 + 穿戴背包 + 当前驾驶船舱的精确可容纳数量（含现有未满堆叠余量）；
@@ -20,6 +24,198 @@
 local QuickPickup = {}
 
 local SEARCH_EXCLUDE_TAGS = { "INLIMBO", "INTERIOR_LIMBO", "FX", "NOCLICK", "DECOR", "player" }
+local WALL_EXCLUDE_TAGS = { "INLIMBO", "INTERIOR_LIMBO", "FX", "NOCLICK", "DECOR", "inventoryitem" }
+
+-- 专职诱饵道具（默认一键拾取跳过，仍可随时左键/空格手动拾取）
+local DEDICATED_BAIT_PREFABS = {
+    powcake = true,    -- 芝士蛋糕（18750天保质期，火鸡/猪人/兔人/兔子专职诱饵）
+    monkeyball = true, -- 傻猴球（海难/兼容哈姆雷特吸引猿猴的专职诱饵）
+}
+
+-- 小围格诱饵识别参数（仅保护面积 <= 4 格的封闭围墙/栅栏/树篱/沙袋内物品，绝不误伤基地大围墙）
+local MAX_BAIT_PEN_CELLS = 4
+local GRID_OFFSET = 32768
+local GRID_STRIDE = 65536
+local CARDINAL_DIRS = {
+    {  1,  0 },
+    { -1,  0 },
+    {  0,  1 },
+    {  0, -1 },
+}
+
+local function CellKey(gx, gz)
+    return (gx + GRID_OFFSET) * GRID_STRIDE + (gz + GRID_OFFSET)
+end
+
+local function LoadCustomBlacklist(GLOBAL)
+    local ok, raw = GLOBAL.pcall(GLOBAL.require, "custom_pickup_blacklist")
+    if not ok or GLOBAL.type(raw) ~= "table" then
+        return nil
+    end
+
+    local set = nil
+    for k, v in GLOBAL.pairs(raw) do
+        local prefab = nil
+        if GLOBAL.type(k) == "number" and GLOBAL.type(v) == "string" and v ~= "" then
+            prefab = v
+        elseif GLOBAL.type(k) == "string" and k ~= "" and v == true then
+            prefab = k
+        end
+        if prefab ~= nil then
+            if set == nil then
+                set = {}
+            end
+            set[prefab] = true
+        end
+    end
+    return set
+end
+
+local function IsBlockingPenWall(wall)
+    if wall == nil or not wall:IsValid() or wall.Transform == nil then
+        return false
+    end
+    -- 排除无物理碰撞体的破损遗迹装饰墙 (brokenwall_*) 等非阻挡实体
+    if wall.Physics == nil then
+        return false
+    end
+    if not wall:HasTag("wall") then
+        return false
+    end
+    if wall:HasTag("INLIMBO") or wall:HasTag("INTERIOR_LIMBO") or wall:HasTag("NOBLOCK") then
+        return false
+    end
+
+    local cmp = wall.components
+    if cmp ~= nil then
+        if cmp.inventoryitem ~= nil then
+            return false
+        end
+        -- 破损至 0 血的倒塌墙体/沙袋可自由通行，不构成围闭
+        if cmp.health ~= nil then
+            if cmp.health.IsDead ~= nil and cmp.health:IsDead() then
+                return false
+            end
+            if cmp.health.GetPercent ~= nil and cmp.health:GetPercent() <= 0 then
+                return false
+            end
+        end
+    end
+
+    -- 哈姆雷特/兼容 Mod 的栅栏门打开时不构成围闭
+    if wall.isopen == true then
+        return false
+    end
+
+    return true
+end
+
+local function BuildLocalWallGrid(GLOBAL, TheSim, px, py, pz, search_radius)
+    local walls = TheSim:FindEntities(px, py, pz, search_radius, { "wall" }, WALL_EXCLUDE_TAGS)
+    if walls == nil or #walls == 0 then
+        return nil
+    end
+
+    local floor = GLOBAL.math.floor
+    local grid = nil
+    for i = 1, #walls do
+        local w = walls[i]
+        if IsBlockingPenWall(w) then
+            local wx, wy, wz = w.Transform:GetWorldPosition()
+            if wx ~= nil and wz ~= nil then
+                if grid == nil then
+                    grid = {}
+                end
+                if w:HasTag("sandbag") then
+                    -- 海难沙袋 (sandbagsmall) 占据 2×2 阻挡格（对齐 sandbagsmall.lua Pathfinder:AddWall 偏移 ±0.5）
+                    grid[CellKey(floor(wx + 0.5), floor(wz + 0.5))] = true
+                    grid[CellKey(floor(wx + 0.5), floor(wz - 0.5))] = true
+                    grid[CellKey(floor(wx - 0.5), floor(wz + 0.5))] = true
+                    grid[CellKey(floor(wx - 0.5), floor(wz - 0.5))] = true
+                else
+                    grid[CellKey(floor(wx), floor(wz))] = true
+                end
+            end
+        end
+    end
+
+    return grid
+end
+
+local function IsInsideSmallWallPen(GLOBAL, wall_grid, ix, iz, player_gx, player_gz, cell_cache)
+    if wall_grid == nil then
+        return false
+    end
+
+    local floor = GLOBAL.math.floor
+    local sx = floor(ix)
+    local sz = floor(iz)
+    local start_key = CellKey(sx, sz)
+
+    local cached = cell_cache[start_key]
+    if cached ~= nil then
+        return cached
+    end
+
+    -- 玩家与物品位于同一格（或同一封闭连通小格）内时，不视作外部诱饵围格
+    if sx == player_gx and sz == player_gz then
+        cell_cache[start_key] = false
+        return false
+    end
+
+    -- 极少数物理抖动导致物品中心略微嵌进墙格时，不误判为围格内
+    if wall_grid[start_key] then
+        cell_cache[start_key] = false
+        return false
+    end
+
+    local qx = { sx }
+    local qz = { sz }
+    local visited = { [start_key] = true }
+    local head = 1
+    local count = 1
+    local enclosed = true
+
+    while head <= count do
+        local cx = qx[head]
+        local cz = qz[head]
+        head = head + 1
+
+        for d = 1, 4 do
+            local nx = cx + CARDINAL_DIRS[d][1]
+            local nz = cz + CARDINAL_DIRS[d][2]
+            local nkey = CellKey(nx, nz)
+            if not wall_grid[nkey] and not visited[nkey] then
+                if nx == player_gx and nz == player_gz then
+                    enclosed = false
+                    break
+                end
+                count = count + 1
+                if count > MAX_BAIT_PEN_CELLS then
+                    enclosed = false
+                    break
+                end
+                visited[nkey] = true
+                qx[count] = nx
+                qz[count] = nz
+            end
+        end
+
+        if not enclosed then
+            break
+        end
+    end
+
+    if enclosed then
+        for k in GLOBAL.pairs(visited) do
+            cell_cache[k] = true
+        end
+    else
+        cell_cache[start_key] = false
+    end
+
+    return enclosed
+end
 
 -- ----------------------------------------------------------------------------
 -- 以下分类常量与逻辑与 mods/inventory_organizer/scripts/organizer_sort.lua 保持 100% 一致
@@ -265,7 +461,7 @@ local function ReadOrganizerConfig(GLOBAL)
     return tool_scope, perishable_order
 end
 
-local function IsEligiblePickupItem(ent, player, world, is_boating)
+local function IsEligiblePickupItem(ent, player, world, is_boating, bait_guard, custom_blacklist)
     if ent == nil or ent == player or not ent:IsValid() then
         return false
     end
@@ -288,6 +484,26 @@ local function IsEligiblePickupItem(ent, player, world, is_boating)
     -- 排除海难/哈姆雷特活体渡渡鸟等长动作拾取实体
     if invitem.longpickup then
         return false
+    end
+
+    -- 排除已装填进陷阱（兔子陷阱/捕鸟陷阱/海难海洋陷阱）中的诱饵
+    if cmp.bait ~= nil then
+        local trap = cmp.bait.trap
+        if trap ~= nil and (trap.inst == nil or trap.inst:IsValid()) then
+            return false
+        end
+    end
+
+    -- 排除玩家在 scripts/custom_pickup_blacklist.lua 中手动配置的黑名单物品
+    if custom_blacklist ~= nil and ent.prefab ~= nil and custom_blacklist[ent.prefab] then
+        return false
+    end
+
+    -- 排除专职诱饵道具（芝士蛋糕 powcake / 海难傻猴球 monkeyball 等）
+    if bait_guard == "smart" or bait_guard == "basic" then
+        if (ent.prefab ~= nil and DEDICATED_BAIT_PREFABS[ent.prefab]) or ent:HasTag("monkeybait") then
+            return false
+        end
     end
 
     if ent:HasTag("INLIMBO")
@@ -561,7 +777,7 @@ local function CanPlayerQuickPickup(GLOBAL, player)
     return true
 end
 
-local function ExecuteQuickPickup(GLOBAL, player, radius)
+local function ExecuteQuickPickup(GLOBAL, player, radius, bait_guard, custom_blacklist)
     if not CanPlayerQuickPickup(GLOBAL, player) then
         return false
     end
@@ -580,10 +796,43 @@ local function ExecuteQuickPickup(GLOBAL, player, radius)
     end
 
     local tool_scope, perishable_order = ReadOrganizerConfig(GLOBAL)
-    local candidates = {}
+    local raw_candidates = {}
     for i = 1, #ents do
         local ent = ents[i]
-        if IsEligiblePickupItem(ent, player, world, is_boating) then
+        if IsEligiblePickupItem(ent, player, world, is_boating, bait_guard, custom_blacklist) then
+            table.insert(raw_candidates, ent)
+        end
+    end
+
+    if #raw_candidates == 0 then
+        return false
+    end
+
+    -- 智能模式：仅当附近确实存在候选拾取物时，构建局部墙体网格过滤 1×1 ~ 2×2 小围格内诱饵
+    local wall_grid = nil
+    local player_gx = nil
+    local player_gz = nil
+    local pen_cell_cache = nil
+    if bait_guard == "smart" then
+        wall_grid = BuildLocalWallGrid(GLOBAL, TheSim, px, py, pz, radius + MAX_BAIT_PEN_CELLS + 1.5)
+        if wall_grid ~= nil then
+            player_gx = GLOBAL.math.floor(px)
+            player_gz = GLOBAL.math.floor(pz)
+            pen_cell_cache = {}
+        end
+    end
+
+    local candidates = {}
+    for i = 1, #raw_candidates do
+        local ent = raw_candidates[i]
+        local skip_pen = false
+        if wall_grid ~= nil and ent.Transform ~= nil then
+            local ix, iy, iz = ent.Transform:GetWorldPosition()
+            if ix ~= nil and iz ~= nil and IsInsideSmallWallPen(GLOBAL, wall_grid, ix, iz, player_gx, player_gz, pen_cell_cache) then
+                skip_pen = true
+            end
+        end
+        if not skip_pen then
             table.insert(candidates, BuildItemEntry(ent, px, pz, tool_scope))
         end
     end
@@ -668,6 +917,12 @@ function QuickPickup.Init(env, opts)
         radius = 8
     end
 
+    local bait_guard = opts.bait_guard
+    if bait_guard ~= "smart" and bait_guard ~= "basic" and bait_guard ~= "off" then
+        bait_guard = "smart"
+    end
+    local custom_blacklist = LoadCustomBlacklist(GLOBAL)
+
     if type(key_name) ~= "string" or key_name == "" or key_name == "OFF" then
         return
     end
@@ -707,7 +962,7 @@ function QuickPickup.Init(env, opts)
                 -- 且主画面无文本剪贴板组合键，无需依赖容易卡死的修饰键轮询。
                 local owner = hud.owner or (GLOBAL.GetPlayer and GLOBAL.GetPlayer() or nil)
                 if owner ~= nil then
-                    ExecuteQuickPickup(GLOBAL, owner, radius)
+                    ExecuteQuickPickup(GLOBAL, owner, radius, bait_guard, custom_blacklist)
                     return true
                 end
             end

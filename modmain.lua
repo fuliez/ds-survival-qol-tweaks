@@ -166,6 +166,11 @@ if type(QUICK_PICKUP_RANGE) ~= "number" or QUICK_PICKUP_RANGE <= 0 then
     QUICK_PICKUP_RANGE = 8
 end
 
+local QUICK_PICKUP_BAIT_GUARD = GetModConfigData("quick_pickup_bait_guard")
+if QUICK_PICKUP_BAIT_GUARD ~= "smart" and QUICK_PICKUP_BAIT_GUARD ~= "basic" and QUICK_PICKUP_BAIT_GUARD ~= "off" then
+    QUICK_PICKUP_BAIT_GUARD = "smart"
+end
+
 local CAMERA_RESET_KEY = GetModConfigData("camera_reset_key")
 if type(CAMERA_RESET_KEY) ~= "string" then
     CAMERA_RESET_KEY = "MOUSE_MIDDLE"
@@ -397,12 +402,13 @@ if ADVENTURE_KEEP_CHARACTER == "ask" or ADVENTURE_KEEP_CHARACTER == "keep" then
     AdventureKeepCharacter.Init(ENV, ADVENTURE_KEEP_CHARACTER)
 end
 
--- 模块 11：自定义快捷键一键拾取周围物品（优先级完全同步「背包右键整理」）
+-- 模块 11：自定义快捷键一键拾取周围物品（优先级完全同步「背包右键整理」，含护饵与自定义黑名单）
 if QUICK_PICKUP_KEY ~= "OFF" and QUICK_PICKUP_KEY ~= "" then
     local QuickPickup = GLOBAL.require("quick_pickup")
     QuickPickup.Init(ENV, {
         key_name = QUICK_PICKUP_KEY,
         radius = QUICK_PICKUP_RANGE,
+        bait_guard = QUICK_PICKUP_BAIT_GUARD,
     })
 end
 
